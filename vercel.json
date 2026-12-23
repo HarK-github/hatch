@@ -1,0 +1,5 @@
+{
+  "buildCommand": "npm run build:app",
+  "outputDirectory": "app/dist",
+  "installCommand": "npm install"
+}

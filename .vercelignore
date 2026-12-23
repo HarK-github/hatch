@@ -1,0 +1,20 @@
+# Upload only what the static app build needs. Never the private model (zk/secret).
+/*
+!/package.json
+!/package-lock.json
+!/vercel.json
+!/deployments.testnet.json
+!/app
+/app/node_modules
+/app/dist
+!/sdk
+!/backtest
+/backtest/*
+!/backtest/yieldblox-trace.json
+!/backtest/yieldblox-autopilot.json
+!/backtest/model-report.json
+!/deployments.mainnet.json
+!/drills.testnet.json
+!/bot
+/bot/*
+!/bot/screen.ts

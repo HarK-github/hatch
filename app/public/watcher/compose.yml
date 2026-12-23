@@ -1,0 +1,24 @@
+# Run a Hatch watcher. Four steps:
+#   1. Save this file in an empty folder.
+#   2. Create a funded testnet key and print its secret (starts with S):
+#        stellar keys generate my-watcher --network testnet --fund
+#        stellar keys show my-watcher
+#   3. Create a .env file in the same folder containing:
+#        HATCH_BOT_SECRET=S...
+#      (Never commit .env or paste the secret directly into compose.yml.)
+#      The key only pays network fees. Your watcher never holds anyone's money.
+#   4. In that folder run:  docker compose up -d
+#      Watch it live:        docker compose exec watcher node bot/view.ts   (Ctrl+C leaves; the watcher keeps running)
+#      Plain logs:           docker compose logs -f
+#
+# Your watcher checks every Hatch vault each block, gets owners out on public warning
+# signs and moves them to better pools on their own lists. Each vault checks the rule
+# itself, so running more watchers only adds safety. You earn 0.1 XLM per move you make.
+services:
+  watcher:
+    image: ghcr.io/hark-github/hatch-watcher:latest
+    restart: always
+    environment:
+      HATCH_BOT_SECRET: ${HATCH_BOT_SECRET:?set HATCH_BOT_SECRET in .env or your shell}
+      HATCH_RPC: ${HATCH_RPC:-https://soroban-testnet.stellar.org}
+      # HATCH_RPC_FALLBACK: https://your-backup-rpc.example

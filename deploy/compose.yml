@@ -1,0 +1,21 @@
+# Hatch's official watcher: public rules, moves, AI proofs (needs the private model
+# files) and testnet price-feed upkeep. Run from the repo root:
+#   HATCH_BOT_SECRET=... HATCH_ORACLE_SECRET=... docker compose -f deploy/compose.yml up -d --build
+# Secrets come from your shell or your host's secret store. Never write them in this file.
+services:
+  watcher:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    image: ghcr.io/hark-github/hatch-watcher:latest
+    restart: always
+    environment:
+      HATCH_BOT_SECRET: ${HATCH_BOT_SECRET:?set HATCH_BOT_SECRET}
+      HATCH_ORACLE_SECRET: ${HATCH_ORACLE_SECRET:-}
+      HATCH_RPC: ${HATCH_RPC:-https://soroban-testnet.stellar.org}
+      HATCH_RPC_FALLBACK: ${HATCH_RPC_FALLBACK:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HATCH_REVIEWER_SECRET: ${HATCH_REVIEWER_SECRET:-}
+      HATCH_REVIEW_MODEL: ${HATCH_REVIEW_MODEL:-}
+      HATCH_REVIEWS_DIR: /app/bot/reviews
+    volumes:
+      - ../zk/secret:/app/zk/secret:ro
+      - ../bot/reviews:/app/bot/reviews

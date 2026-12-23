@@ -1,0 +1,17 @@
+target/
+node_modules/
+dist/
+.env
+*.local
+test_snapshots/
+# 57 MB; rebuild with backtest/snapshot.sh (see docs/BACKTEST.md)
+backtest/yieldblox-61340287.json
+# private model files (weights, seed, proving key); only zk/models/ is public
+zk/secret/
+# facts behind each tier-2 review, written by the bot
+bot/reviews/
+
+.vercel
+
+# Vercel project link (local)
+.vercel/

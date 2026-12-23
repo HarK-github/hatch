@@ -1,0 +1,46 @@
+[
+  {
+    "kind": "price",
+    "at": "2026-12-23T11:03:50.454Z",
+    "vault": "CALE364OUAFNDZZU7373NQF6ZWSAKVNTADYK3VIBBYC6NBTGSNKKXNWY",
+    "pool": "CADFUM7ABTH6A26PAZOVINND5WQ7EVMLL6YI3AVMPVIEQWSXR5GW5YOS",
+    "deposited": "499999999",
+    "attack": {
+      "tx": "fd06def06a921f655703e7250f7195407da90897b510b55b7371ec3c4ef38d65",
+      "ledger": 6400034
+    },
+    "exit": {
+      "tx": "6fead82753c91808bc5563b75fe1fbaa8ccd0fafad93009e8c514e04b2892568",
+      "ledger": 6400036,
+      "keeper": "GA6SIV2YHZZ4A2QFU5Z7NLPNFBHYMNEQ27GZL6H42TWWSCOGWFECZXDZ",
+      "amount": "499000003",
+      "remaining": "0",
+      "reason": 2
+    },
+    "undo": {
+      "tx": "58d34716e537a8c901fc34dbd4cdf7412b879be160eaba0e7414a5c930d9d947"
+    }
+  },
+  {
+    "kind": "freeze",
+    "at": "2026-12-23T11:16:56.180Z",
+    "vault": "CALE364OUAFNDZZU7373NQF6ZWSAKVNTADYK3VIBBYC6NBTGSNKKXNWY",
+    "pool": "CADFUM7ABTH6A26PAZOVINND5WQ7EVMLL6YI3AVMPVIEQWSXR5GW5YOS",
+    "deposited": "500000006",
+    "attack": {
+      "tx": "90c8f9f7ef377ac063d355a65478bb3abbac78947552a796b8ab6a570edff22c",
+      "ledger": 6400191
+    },
+    "exit": {
+      "tx": "9c554086d1095783f9d231fb0462f6027baf1188b4a816d85dcf9535d48bb3d2",
+      "ledger": 6400195,
+      "keeper": "GBIWPUHGC4FV2JOZXXL7MGDBR4Q7M5MS2E2OLDHFGRJPAB56UXV2OCQ6",
+      "amount": "499000009",
+      "remaining": "0",
+      "reason": 1
+    },
+    "undo": {
+      "tx": "dcf9a28d4879c5afe38ab898310653b38b22ae3f18b701a3132b781c255b6b4d"
+    }
+  }
+]

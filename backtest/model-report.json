@@ -1,0 +1,11 @@
+{
+  "trees": 64,
+  "threshold": 59957,
+  "train_normal": 48005,
+  "train_attack": 23986,
+  "test_normal": 11995,
+  "test_attack": 6003,
+  "test_false_alarms": 0,
+  "test_attacks_caught": 5593,
+  "max_normal_score": 59956
+}

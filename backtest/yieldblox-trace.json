@@ -1,0 +1,295 @@
+{
+  "alice": "GACCBSKZSBXIJTQQ3XI6AJVWBMRJFHS2VRSN3YLUVGCR5UTTS74DMXUX",
+  "bob": "GDIDAYNCTXAB2WD7V33B4JQMG7FU4IN4OBJKDLCNTLUIJLWN6AVJX7VL",
+  "pool": "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS",
+  "steps": [
+    {
+      "alice_in_pool": 295525.711274,
+      "bob_in_pool": 1280238.7272061,
+      "bob_wallet": 0.0,
+      "kind": "start",
+      "label": "Bob arms Hatch. Alice doesn't. All alarms quiet.",
+      "ledger": 61340287,
+      "price_pool": 1.0574237,
+      "price_raw": 1.05742379403813,
+      "usdc": {
+        "borrowed": 6017822.9947089,
+        "supplied": 7488324.2754088
+      },
+      "xlm": {
+        "borrowed": 8300809.2530119,
+        "supplied": 115961266.4849831
+      }
+    },
+    {
+      "alice_in_pool": 295525.7114105,
+      "bob_in_pool": 1280238.7277973,
+      "bob_wallet": 0.0,
+      "kind": "price",
+      "label": "Reflector price round (CAFJZ…4DLN)",
+      "ledger": 61340315,
+      "price_pool": 1.0574237,
+      "price_raw": 1.05742379403813,
+      "usdc": {
+        "borrowed": 6017829.0159004,
+        "supplied": 7488329.0923592
+      },
+      "xlm": {
+        "borrowed": 8300809.320076,
+        "supplied": 115961266.5385342
+      }
+    },
+    {
+      "alice_in_pool": 295525.7114105,
+      "bob_in_pool": 1280238.7277973,
+      "bob_wallet": 0.0,
+      "kind": "price",
+      "label": "Reflector price round (CALI2…LE6M)",
+      "ledger": 61340315,
+      "price_pool": null,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017829.0159004,
+        "supplied": 7488329.0923592
+      },
+      "xlm": {
+        "borrowed": 8300809.320076,
+        "supplied": 115961266.5385342
+      }
+    },
+    {
+      "alice_in_pool": 295525.7114105,
+      "bob_in_pool": 1280238.7277973,
+      "bob_wallet": 0.0,
+      "kind": "price",
+      "label": "Reflector price round (CBKGP…CJZC)",
+      "ledger": 61340315,
+      "price_pool": null,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017829.0159004,
+        "supplied": 7488329.0923592
+      },
+      "xlm": {
+        "borrowed": 8300809.320076,
+        "supplied": 115961266.5385342
+      }
+    },
+    {
+      "alice_in_pool": 295525.7114105,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "hatch",
+      "label": "Hatch fires: USTRY jumped >50% in one round. Keeper pulls Bob out: 1280238.73 XLM",
+      "ledger": 61340315,
+      "price_pool": null,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017829.0159004,
+        "supplied": 7488329.0923592
+      },
+      "xlm": {
+        "borrowed": 8300809.320076,
+        "supplied": 114681027.8107369
+      }
+    },
+    {
+      "alice_in_pool": 295525.7115071,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "deposit",
+      "label": "Another user deposits 25611437 CAUIK…OJPK as collateral (not replayed: token missing from the snapshot)",
+      "ledger": 61340334,
+      "price_pool": null,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017833.2158703,
+        "supplied": 7488332.4523325
+      },
+      "xlm": {
+        "borrowed": 8300809.3670564,
+        "supplied": 114681027.8482214
+      }
+    },
+    {
+      "alice_in_pool": 295525.7116666,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "price",
+      "label": "Reflector price round (CBKGP…CJZC)",
+      "ledger": 61340366,
+      "price_pool": null,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017840.1290925,
+        "supplied": 7488337.9829157
+      },
+      "xlm": {
+        "borrowed": 8300809.444361,
+        "supplied": 114681027.9101226
+      }
+    },
+    {
+      "alice_in_pool": 295525.7116666,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "price",
+      "label": "Reflector price round (CAFJZ…4DLN)",
+      "ledger": 61340366,
+      "price_pool": null,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017840.1290925,
+        "supplied": 7488337.9829157
+      },
+      "xlm": {
+        "borrowed": 8300809.444361,
+        "supplied": 114681027.9101226
+      }
+    },
+    {
+      "alice_in_pool": 295525.7116716,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "price",
+      "label": "Reflector price round (CALI2…LE6M)",
+      "ledger": 61340367,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6017840.3521001,
+        "supplied": 7488338.1613205
+      },
+      "xlm": {
+        "borrowed": 8300809.4468611,
+        "supplied": 114681027.9120713
+      }
+    },
+    {
+      "alice_in_pool": 295525.7116914,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "borrow",
+      "label": "Attacker borrows 14000 USDC",
+      "ledger": 61340371,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6031841.2069553,
+        "supplied": 7488338.8452012
+      },
+      "xlm": {
+        "borrowed": 8300809.4564145,
+        "supplied": 114681027.9197517
+      }
+    },
+    {
+      "alice_in_pool": 295525.7117437,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "deposit",
+      "label": "Attacker deposits 13003 USTRY as collateral",
+      "ledger": 61340381,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 6031843.5261392,
+        "supplied": 7488340.7005456
+      },
+      "xlm": {
+        "borrowed": 8300809.4817715,
+        "supplied": 114681027.9400415
+      }
+    },
+    {
+      "alice_in_pool": 295525.7117591,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "borrow",
+      "label": "Attacker borrows 1000197 USDC",
+      "ledger": 61340384,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 7032040.9145718,
+        "supplied": 7488341.248022
+      },
+      "xlm": {
+        "borrowed": 8300809.489247,
+        "supplied": 114681027.9460023
+      }
+    },
+    {
+      "alice_in_pool": 295525.7118028,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "auction",
+      "label": "Liquidation auction opened",
+      "ledger": 61340393,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 7032046.4217171,
+        "supplied": 7488345.6537327
+      },
+      "xlm": {
+        "borrowed": 8300809.5104482,
+        "supplied": 114681027.9629678
+      }
+    },
+    {
+      "alice_in_pool": 295525.7118072,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "auction",
+      "label": "Liquidation auction opened",
+      "ledger": 61340394,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 7032046.9616372,
+        "supplied": 7488346.0856707
+      },
+      "xlm": {
+        "borrowed": 8300809.5125262,
+        "supplied": 114681027.9646873
+      }
+    },
+    {
+      "alice_in_pool": 295525.7118628,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "deposit",
+      "label": "Attacker deposits 140000 USTRY as collateral",
+      "ledger": 61340405,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 7032053.9805385,
+        "supplied": 7488351.7007919
+      },
+      "xlm": {
+        "borrowed": 8300809.5395472,
+        "supplied": 114681027.9862381
+      }
+    },
+    {
+      "alice_in_pool": 295525.7118772,
+      "bob_in_pool": 0.0,
+      "bob_wallet": 1280238.7277973,
+      "kind": "borrow",
+      "label": "Attacker borrows 61249278 XLM",
+      "ledger": 61340408,
+      "price_pool": 106.737283,
+      "price_raw": 106.73728301028136,
+      "usdc": {
+        "borrowed": 7032055.8162595,
+        "supplied": 7488353.1693666
+      },
+      "xlm": {
+        "borrowed": 69550087.8530589,
+        "supplied": 114681027.991855
+      }
+    }
+  ]
+}

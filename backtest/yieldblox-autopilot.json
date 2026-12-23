@@ -1,0 +1,676 @@
+{
+  "alarm": {
+    "cpu": 83170562,
+    "features": [
+      1,
+      0,
+      0,
+      73787,
+      5997,
+      5282,
+      -5689,
+      0
+    ],
+    "from": 61340407,
+    "ledger": 61340408,
+    "proof": {
+      "a": "2719d4dd44256424b0db284e264288ab3d785331a899de21208d765065213e1908a9a82de46e99b297ccda5ec446f086a86fb576e72d6128fe2a13a0819455ba",
+      "b": "02c7ce0089630e53165a96d8921e699118d0d0304e098811d1e18ed4bee3755c281ee4eebe3546d893d111f72dae7407939e0bef6128535bacc5734bb40abfa02cfdb9a2371b67b834f1274b1891e21d8d56fe48868c6b3c7cba019ae4e6b91628b42b0224942894869abf2a762b1329b6dbd6fa38fa7971926af4356bf1c6ea",
+      "c": "1fe58206b0d97498bd4bb68e2391af74ba195384ab869c496381b7729491a737219765589bf13137149a028e75c96318193fdc327b1efd7d1fc68e3a632952fc"
+    },
+    "to": 61340408
+  },
+  "feature_names": [
+    "ledgers since last snapshot",
+    "largest price move of any reserve (bps)",
+    "largest deposit surge in another reserve (bps)",
+    "borrow growth of the watched asset (bps)",
+    "utilization of the watched asset (bps)",
+    "utilization change (bps)",
+    "cash change of the watched asset (bps)",
+    "value-per-share change (parts per billion)"
+  ],
+  "first_borrow_ledger": 61340371,
+  "model_alarm_ledgers": [
+    61340408
+  ],
+  "model_hash": "4c20a4432af14f8bb93a93fcac2f756fc3e43a4fb28a7cf6e8749168357ed231",
+  "people": [
+    {
+      "account": "GAGCFJNK7ETAKASG3WPPYEDHAKGUWA5NJSW7RHPX3RIJPZSPIN2XGLI3",
+      "deposited": 50007.4273142,
+      "exit_ledger": 61340408,
+      "lead_ledgers": -37,
+      "name": "Carol",
+      "reason": "model alarm (zero-knowledge proof)",
+      "received": 50007.427415
+    },
+    {
+      "account": "CBDOIGFO2QOOZTWQZ7AFPH5JOUS2SBN5CTTXR665NHV6GOCM6OUGI5KP",
+      "deposited": 45.169617,
+      "exit_ledger": 61340367,
+      "lead_ledgers": 4,
+      "name": "Dana",
+      "reason": "price jump (public rule)",
+      "received": 45.1696169
+    }
+  ],
+  "pool": "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS",
+  "steps": [
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340288
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340289
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340290
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340291
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340292
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340293
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340294
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340295
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340296
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340297
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340298
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340299
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340300
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340301
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340302
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340303
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340304
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340305
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340306
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340307
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340308
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340309
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340310
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340311
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340312
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340313
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340314
+    },
+    {
+      "alarm": false,
+      "features": "1,9,0,0,715,0,0,0",
+      "ledger": 61340315
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340316
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340317
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340318
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340319
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340320
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340321
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340322
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340323
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340324
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340325
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340326
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340327
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340328
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340329
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340330
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340331
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340332
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340333
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340334
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340335
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340336
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340337
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340338
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340339
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340340
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340341
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340342
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340343
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340344
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340345
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340346
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340347
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340348
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340349
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340350
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340351
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340352
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340353
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340354
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340355
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340356
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340357
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340358
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340359
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340360
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340361
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340362
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340363
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340364
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340365
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340366
+    },
+    {
+      "alarm": false,
+      "features": "1,999408,0,0,715,0,0,0",
+      "ledger": 61340367
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340368
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340369
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340370
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340371
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340372
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340373
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340374
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340375
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340376
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340377
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340378
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340379
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340380
+    },
+    {
+      "alarm": false,
+      "features": "1,0,56391,0,715,0,0,0",
+      "ledger": 61340381
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340382
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340383
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340384
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340385
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340386
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340387
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340388
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340389
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340390
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340391
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340392
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340393
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340394
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340395
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340396
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340397
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340398
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340399
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340400
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340401
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340402
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340403
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340404
+    },
+    {
+      "alarm": false,
+      "features": "1,0,91448,0,715,0,0,0",
+      "ledger": 61340405
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340406
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,715,0,0,0",
+      "ledger": 61340407
+    },
+    {
+      "alarm": true,
+      "features": "1,0,0,73787,5997,5282,-5689,0",
+      "ledger": 61340408
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,6000,3,-10,0",
+      "ledger": 61340409
+    },
+    {
+      "alarm": false,
+      "features": "1,0,0,0,6000,0,0,1",
+      "ledger": 61340410
+    }
+  ]
+}

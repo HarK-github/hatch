@@ -1,0 +1,17 @@
+{
+  "incidents": [
+    {
+      "name": "YieldBlox pool on Blend V2, mainnet, Feb 22 2026",
+      "summary": "Mainnet state at ledger 61,340,287 from Stellar's history archive, then every real call to the pool and its three Reflector feeds replayed from Horizon. Bob is the pool's largest XLM depositor without debt (GDIDA…X7VL, 1,280,238.73 XLM); his order uses the app's default alarms. Test: cargo test -p hatch_tests yieldblox_replay -- --nocapture",
+      "timeline": [
+        { "event": "Snapshot: Bob arms Hatch; all 9 alarms quiet", "ledger": 61340287, "hatch": "armed" },
+        { "event": "Reflector rounds price USTRY ~100x (raw feed)", "ledger": 61340315, "hatch": "FIRES: Bob gets 1,280,238.73 XLM (100%)" },
+        { "event": "Reflector repeats the price; the pool's adapter accepts it", "ledger": 61340367, "hatch": "an alarm on the adapter itself never fires (it has no prices())" },
+        { "event": "Attacker's first borrow: 14,000 USDC", "ledger": 61340371, "hatch": "Bob left 56 ledgers (~5.5 min) earlier" },
+        { "event": "Borrow 1,000,196 USDC", "ledger": 61340384, "hatch": "" },
+        { "event": "Borrow 61,249,278 XLM", "ledger": 61340408, "hatch": "" },
+        { "event": "Bad debt written off (01:52-03:10 UTC, reported)", "ledger": null, "hatch": "XLM depositors who stayed lost 52.48%" }
+      ]
+    }
+  ]
+}

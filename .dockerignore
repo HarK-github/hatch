@@ -1,0 +1,14 @@
+# Allowlist: only what the watcher image needs. The private model (zk/secret) never enters the build.
+*
+!package.json
+!package-lock.json
+!app/package.json
+!deployments.testnet.json
+!sdk/
+!bot/
+!zk/Cargo.toml
+!zk/Cargo.lock
+!zk/src/
+!contracts/hatch_model/
+bot/reviews
+**/*.test.ts

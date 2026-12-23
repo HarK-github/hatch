@@ -1,0 +1,26 @@
+{
+  "network": "mainnet",
+  "hatch_evac": "",
+  "xlm": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+  "deployed_ledger": 0,
+  "autopilot": {
+    "deployed": false,
+    "factory": "",
+    "memory": "",
+    "zk": "",
+    "review": "",
+    "zk_delay": 17280,
+    "model": "4c20a4432af14f8bb93a93fcac2f756fc3e43a4fb28a7cf6e8749168357ed231",
+    "wasm": {
+      "pool": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e"
+    },
+    "pools": [],
+    "pool_names": {},
+    "tokens": {
+      "XLM": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA"
+    },
+    "reader": "",
+    "deployed_ledger": 0,
+    "done": []
+  }
+}

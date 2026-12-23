@@ -1,0 +1,53 @@
+{
+  "when": "2026-12-22T12:33:53.496Z",
+  "hatch_evac": "CCTLSG5REFDQETLMF4ZZXD5UMZCT5PJAUBC3PZHPRKXMOLPEKS27JZBM",
+  "scenes": [
+    {
+      "scene": "trust: quiet order",
+      "order": "3f047f7266092855fac453e6d1e47cfc718dbb37cb9bcd7bf47f337295bbffbf",
+      "arm": "https://stellar.expert/explorer/testnet/tx/41a8baa946aa3752afe41de215f2de187d35e62ce34dc7c9f1c474d0207cd198",
+      "refused": "Error(Contract, #6)",
+      "expected": "Error(Contract, #6) AlarmNotMet"
+    },
+    {
+      "scene": "A. price manipulation (OracleJump)",
+      "alarm": "OracleJump",
+      "order": "9c2ddc453f2f290afd96e5e582e6e7d98af581d35cc6f0f6d802b896b6fcea84",
+      "armedWhileQuiet": true,
+      "arm": "https://stellar.expert/explorer/testnet/tx/3efd282bf2f84ae31aa58c3663a182a1c12b2114f5dc0dba3a0e798a19b13792",
+      "trigger": "https://stellar.expert/explorer/testnet/tx/e6b80b5609bc5b9c6c9a4f79308e0a3176506f07c72f17ea94e366b53151e36d",
+      "fire": "https://stellar.expert/explorer/testnet/tx/e05998ab79258419ae26afc3721c418119b9d3f47787fe24b7067b0e83e13812",
+      "ledgersAfterTrigger": 2
+    },
+    {
+      "scene": "B. oracle code swapped (CodeChanged)",
+      "alarm": "CodeChanged",
+      "order": "f83115057ade2565f8d6ef69d33ac7e16284a4371fd039bb99443d98ce26d9e1",
+      "armedWhileQuiet": true,
+      "arm": "https://stellar.expert/explorer/testnet/tx/f47d2c6631c4ae8365a5d35c4c155ba2c68cc08e7ae0397a19e1e70803a7b219",
+      "trigger": "https://stellar.expert/explorer/testnet/tx/9f0b3c2355b5996962cf62df34fcc61517c689bd66261c3fc94722c216efa428",
+      "fire": "https://stellar.expert/explorer/testnet/tx/24b91036eb6dd7c6ac2196fefe3f5b0377bb84281a9b28f466db18dc63d28fec",
+      "ledgersAfterTrigger": 7
+    },
+    {
+      "scene": "C. protocol team flags it (RegistryAlarm)",
+      "alarm": "RegistryAlarm",
+      "order": "d4f97257ff24ffdeea35ed9fc95e4898a29776106530575a0ffddee3e5e9b66a",
+      "armedWhileQuiet": true,
+      "arm": "https://stellar.expert/explorer/testnet/tx/e2d48013341904f7fe732b9d372e118406d6f73cfb682fcbc98b24b94118d60a",
+      "trigger": "https://stellar.expert/explorer/testnet/tx/ba963c1aaeb6aa0ba456339e58dd4f954fd52350350a95fa6fae0ab1e45cfcde",
+      "fire": "https://stellar.expert/explorer/testnet/tx/72696cf64475dcabd0ba95ec24d8749cce8b8c2a390882739d3cd50e42f8f6cc",
+      "ledgersAfterTrigger": 2
+    },
+    {
+      "scene": "D. bank run (Utilization, real testnet pool)",
+      "alarm": "Utilization",
+      "order": "f7f01af66227236d70b2942b5bba918054cd3662e86d737f79b66c5b6a42c25b",
+      "armedWhileQuiet": false,
+      "arm": "https://stellar.expert/explorer/testnet/tx/61bd6539f987e33c90bd44068fb3ceebace9ab7c4e03dc240140d1fd71f802a2",
+      "trigger": "already true on testnet",
+      "fire": "https://stellar.expert/explorer/testnet/tx/b889cb83848a6d5f129220546cfbd9db5bce539332b247c37ba82b4ae710929c",
+      "ledgersAfterTrigger": null
+    }
+  ]
+}
