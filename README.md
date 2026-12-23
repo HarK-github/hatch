@@ -5,7 +5,9 @@ Sign once. Autopilot keeps your XLM in the best-paying Blend lending pool on *yo
 
 > **Status: live on Stellar testnet.** Contracts, watcher bot and web app work end to end. Every claim below links to a test, a data file or a testnet contract. Anything marked ⏳ is not done and not claimed.
 >
-> **App:** [hatch-plum.vercel.app](https://hatch-plum.vercel.app) · **Testnet factory:** [`CA6FVO4O…SMQ5W`](https://stellar.expert/explorer/testnet/contract/CA6FVO4OCN7YHXTAMF6BZNLDWTO54DED3OB5D5FWRLMLFOSSN3SSMQ5W)
+> **App:** [hatch-plum.vercel.app](https://hatch-plum.vercel.app) · **Testnet factory:** [`CAR3OMJQ…MSFTG`](https://stellar.expert/explorer/testnet/contract/CAR3OMJQYVL63TBZP5NEJCTFYUYZIV5GVED7VIJSE3TSZIRAOK5MSFTG) · **Watcher image:** [`harshkkk/hatch-watcher`](https://hub.docker.com/r/harshkkk/hatch-watcher)
+
+<img src="docs/images/app-home.png" alt="Hatch home page: 'Your savings, always in the best safe pool', three steps, the YieldBlox replay result, and a live watcher screen drawn from the chain." width="100%">
 
 ---
 
@@ -30,6 +32,10 @@ Sign once. Autopilot keeps your XLM in the best-paying Blend lending pool on *yo
   - **Live on testnet:** a vault was created, funded, withdrawn and refunded through the web app ([vault](https://stellar.expert/explorer/testnet/contract/CCKCSS4LVXOGCNGLESKHEM4WSGSKIAZWP6NLW2JFGZ666QOQ5BAQVGUV)), and the watcher bot pokes pools on its own.
 
 ## How it works
+
+<img src="docs/images/architecture.excalidraw.svg" alt="Your wallet signs once in the web app. The factory creates your vault, which supplies XLM to Blend pools (Harbor, Meadow, Blend TestnetV2) and moves to the best rate. Watchers record pools in the pool log and send exit or move requests to the vault; the vault reads warning signs from the pool log, verifies AI alarms with the Groth16 proof checker, and exits pay only your wallet." width="100%">
+
+<img src="docs/images/vault-life.excalidraw.svg" alt="A vault goes Idle (XLM in your wallet), deposit, Active (earning in a pool), moves to a better pool only from your list, exits on a warning sign or AI alarm to Exiting, and every XLM goes back to you. The rules you sign once are listed beside it." width="100%">
 
 ```
  you (once)                  watcher bots (anyone)              Stellar
@@ -64,6 +70,8 @@ Sign once. Autopilot keeps your XLM in the best-paying Blend lending pool on *yo
 **What a vault checks before an exit:** a reason must hold right now: the pool is frozen or on ice (your `exit_status`), a price in the pool jumped more than your limit since the last stored snapshot, a share's value went down, the pool's code hash changed, or a valid model-alarm proof. Without a reason, `exit` reverts with `NoReason`. If the pool lacks cash, the exit takes what it can and any watcher can finish it later. A whole exit pays the watcher at most one tip (shared across the steps, and never more than 1% of a step), and an AI-alarm exit pays none, so a forged alarm earns nothing. The owner can start a full exit any time with `exit_now`; a plain `withdraw` takes at most the pool's free cash.
 
 ## Track record: the YieldBlox attack, replayed
+
+<img src="docs/images/exit-flow.excalidraw.svg" alt="A price jumps 100x, the pool log records it, a watcher sees vault.warning() is true and calls exit, the vault re-checks the rule on-chain and sends XLM back to the owner. In parallel the AI model alarms on recorded pool history, a Groth16 proof is made and the vault verifies it before exiting. Live drills: fake price caught 2 blocks after the crash, pool freeze in 4." width="100%">
 
 On Feb 22, 2026 an attacker pushed a fake price for USTRY into a Blend pool on mainnet and borrowed about $10.97M against it. We loaded the pool's mainnet state from Stellar's history archive at the ledger before, replayed every real call block by block with the real Blend Wasm, and ran Autopilot against it. Full method: [BACKTEST.md](docs/BACKTEST.md).
 
@@ -104,6 +112,14 @@ The replay shows the rules work on a real attack; drills show the *live* watcher
 3. **Home** shows your vault, the rate it's earning, and every move or exit with a link to the transaction.
 
 Before you connect, every page shows real public data: live pools, the replay, and the signed reviews.
+
+## Screens
+
+| Set up a vault (no wallet needed to try) | Watchers: who's watching, and a compose builder |
+|---|---|
+| <img src="docs/images/app-setup.png" alt="Set up your vault: choose pools with live rates and risk notes, then set move rules." width="100%"> | <img src="docs/images/app-watchers.png" alt="Watchers tab: how a watcher knows your rules, the 3 watchers working now, and the live watcher screen." width="100%"> |
+
+> To edit a diagram, open its `.excalidraw.svg` file from [`docs/images/`](docs/images) in [Excalidraw](https://excalidraw.com). When you export, choose SVG and turn on **Embed scene**.
 
 ## Run everything
 
