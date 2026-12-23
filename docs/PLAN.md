@@ -574,4 +574,4 @@ The home page today (main.ts :701-758) stacks: the hero with an example vault â†
 
 **Not done**
 - A schedule for drills (GitHub Action, needs the repo); cash-drain (AI proof) and bad-debt drills.
-- The public compose pulls `ghcr.io/hark-github/hatch-watcher:latest`, which is not pushed yet, so `docker compose up` on the site's file won't pull until the image is published.
+- The watcher image is published on Docker Hub as `harshkkk/hatch-watcher:latest` (public; checked an anonymous pull).

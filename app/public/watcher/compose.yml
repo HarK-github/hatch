@@ -16,7 +16,7 @@
 # itself, so running more watchers only adds safety. You earn 0.1 XLM per move you make.
 services:
   watcher:
-    image: ghcr.io/hark-github/hatch-watcher:latest
+    image: harshkkk/hatch-watcher:latest
     restart: always
     environment:
       HATCH_BOT_SECRET: ${HATCH_BOT_SECRET:?set HATCH_BOT_SECRET in .env or your shell}

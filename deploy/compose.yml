@@ -5,7 +5,7 @@
 services:
   watcher:
     build: { context: .., dockerfile: deploy/Dockerfile }
-    image: ghcr.io/hark-github/hatch-watcher:latest
+    image: harshkkk/hatch-watcher:latest
     restart: always
     environment:
       HATCH_BOT_SECRET: ${HATCH_BOT_SECRET:?set HATCH_BOT_SECRET}

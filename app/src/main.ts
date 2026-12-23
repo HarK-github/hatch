@@ -186,8 +186,8 @@ const forgetWallet = () => {
 
 function renderNav(r: string) {
   const links: [string, string][] = me
-    ? [["dashboard", "Dashboard"], ["home", "About"]]
-    : [["home", "About"], ["setup", "Try setup"]];
+    ? [["dashboard", "Dashboard"], ["home", "About"], ["watchers", "Watchers"]]
+    : [["home", "About"], ["setup", "Try setup"], ["watchers", "Watchers"]];
   const on = r === "setup" && me ? "dashboard" : r;
   $("#nav").innerHTML = `
     ${links.map(([k, l]) => `<a href="#/${k}" data-route="${k}" class="${k === on ? "on" : ""}" ${k === on ? 'aria-current="page"' : ""}>${l}</a>`).join("")}
@@ -651,10 +651,10 @@ function mainnetNotDeployedCard() {
 
 // ---------- routing ----------
 
-const routes: Record<string, () => Promise<unknown> | void> = { home, dashboard, setup };
-const TITLES: Record<string, string> = { home: "Hatch Autopilot", dashboard: "Dashboard", setup: "Set up" };
+const routes: Record<string, () => Promise<unknown> | void> = { home, dashboard, setup, watchers };
+const TITLES: Record<string, string> = { home: "Hatch Autopilot", dashboard: "Dashboard", setup: "Set up", watchers: "Watchers" };
 // everything public lives on one page; these old page links now scroll to their section of it
-const SECTIONS = ["how", "record", "pools", "watchers", "trust", "reviews"];
+const SECTIONS = ["how", "record", "pools", "trust", "reviews"];
 let shown = "";
 const toSection = (s: string) => {
   const el = document.getElementById(`sec-${s}`) as HTMLDetailsElement | null;
@@ -720,16 +720,21 @@ document.addEventListener("click", (e) => {
 function home() {
   const early = ybFirstBorrow - ybDana.exit_ledger;
   main().innerHTML = `
-    <section class="hero">
-      <div class="row" style="justify-content:center;gap:8px"><span class="pill">On Stellar · Lending pools</span><span id="hero-watcher"></span></div>
-      <h1 style="margin-top:18px">Your savings, always in <br />the best safe pool.</h1>
-      <p class="sub">Put XLM in your own vault. Watchers keep it in the best-paying pool on your list, and pull it back to your wallet if a pool looks unsafe.</p>
-      <ol class="steps-row" aria-label="How it works">
-        <li><span class="num">1</span>Pick pools</li><li><span class="num">2</span>Set rules</li><li><span class="num">3</span>Watchers do the rest</li>
-      </ol>
-      <p class="small muted proof-line">In a replay of the real YieldBlox attack (Feb 2026), the public rules got savers out <b>${early} blocks before</b> the attacker's first borrow. <a href="#/record">See the replay</a></p>
-      <div class="row" style="justify-content:center">
-        ${me ? `<a class="btn" href="#/dashboard">Open your dashboard</a>` : `<a class="btn" href="#/setup">Try the setup (no wallet needed)</a><button class="ghost connect">Connect wallet</button>`}
+    <section class="hero hero-split">
+      <div class="hero-copy">
+        <div class="row" style="gap:8px"><span class="pill">On Stellar · Lending pools</span><span id="hero-watcher"></span></div>
+        <h1 style="margin-top:18px">Your savings, always in <br />the best safe pool.</h1>
+        <p class="sub">Put XLM in your own vault. Watchers keep it in the best-paying pool on your list, and pull it back to your wallet if a pool looks unsafe.</p>
+        <ol class="steps-row" aria-label="How it works">
+          <li><span class="num">1</span>Pick pools</li><li><span class="num">2</span>Set rules</li><li><span class="num">3</span>Watchers do the rest</li>
+        </ol>
+        <p class="small muted proof-line">In a replay of the real YieldBlox attack (Feb 2026), the public rules got savers out <b>${early} blocks before</b> the attacker's first borrow. <a href="#/record">See the replay</a></p>
+        <div class="row">
+          ${me ? `<a class="btn" href="#/dashboard">Open your dashboard</a>` : `<a class="btn" href="#/setup">Try the setup (no wallet needed)</a><button class="ghost connect">Connect wallet</button>`}
+        </div>
+      </div>
+      <div class="hero-mascot" aria-hidden="true">
+        <video id="hero-vid" src="/footer-background.mp4" autoplay muted loop playsinline preload="metadata"></video>
       </div>
     </section>
     ${isDeployed ? watcherBlock() : ""}
@@ -737,7 +742,6 @@ function home() {
       <details class="fold" id="sec-how"><summary>How it keeps you safe</summary><div class="fold-body">${howHtml()}</div></details>
       <details class="fold" id="sec-record"><summary>The attack replay</summary><div class="fold-body" id="rec-body"></div></details>
       <details class="fold" id="sec-pools"><summary>Pools, live</summary><div class="fold-body" id="pools-body"></div></details>
-      <details class="fold" id="sec-watchers"><summary>Run a watcher: every step</summary><div class="fold-body">${watcherSteps()}</div></details>
       <details class="fold" id="sec-trust"><summary>Trust &amp; security</summary><div class="fold-body">${trustHtml()}</div></details>
       <details class="fold" id="sec-reviews" hidden><summary>AI reviews</summary><div class="fold-body" id="rev-body"></div></details>
     </div>`;
@@ -758,6 +762,9 @@ function home() {
 
 // ---------- run a watcher (home) ----------
 
+// the public site, so copied commands work wherever the page was opened (a local preview too)
+const SITE_URL = "https://hatch-plum.vercel.app";
+const IMAGE = "harshkkk/hatch-watcher:latest";
 const HORIZON = isMainnet ? "https://horizon.stellar.org" : "https://horizon-testnet.stellar.org";
 const WATCHED: string[] = [...POOLS, ...(A.drill?.pool ? [A.drill.pool] : [])];
 /** Accounts that recorded pools in the last ~6 hours: the watchers actually working. */
@@ -769,7 +776,7 @@ const watchersSeen = () =>
 function watcherCommands() {
   const key = isMainnet ? "stellar keys generate my-watcher" : "stellar keys generate my-watcher --network testnet --fund";
   return [
-    `curl -O ${location.origin}/watcher/compose.yml`,
+    `curl -O ${SITE_URL}/watcher/compose.yml`,
     key,
     'echo "HATCH_BOT_SECRET=$(stellar keys show my-watcher)" > .env',
     "docker compose up -d",
@@ -789,7 +796,7 @@ function watcherBlock() {
         ${cmds.map((c, i) => `<div class="term-line"><span class="term-prompt" aria-hidden="true">${i === 4 ? "#" : "$"}</span><code>${esc(c)}</code></div>`).join("")}
         <button type="button" class="small" data-copy="${esc(cmds.slice(0, 4).join("\n"))}">Copy commands</button>
       </div>
-      <p class="small muted">Needs <a href="https://docs.docker.com/get-started/get-docker/" target="_blank" rel="noopener">Docker ↗</a> and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli" target="_blank" rel="noopener">Stellar CLI ↗</a>. The last line opens the live screen shown here. The key only pays network fees. <a href="#/watchers">Every step, and no-CLI options</a></p>
+      <p class="small muted">Needs <a href="https://docs.docker.com/get-started/get-docker/" target="_blank" rel="noopener">Docker ↗</a> and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli" target="_blank" rel="noopener">Stellar CLI ↗</a>. The last line opens the live screen shown here. The key only pays network fees. <a href="#/watchers">Open the Watchers tab</a>: build your own compose file, every step, and no-CLI options.</p>
     </div>
     <figure class="term-wrap">
       <pre class="term" id="term" aria-label="A watcher's live screen, drawn from the chain right now"></pre>
@@ -840,6 +847,13 @@ function wireWatcherBlock() {
         state.watchers == null
           ? `<span class="wdot live" aria-hidden="true"></span>Watchers are recording pools now.`
           : `<span class="wdot live" aria-hidden="true"></span><span><b>${state.watchers}</b> watcher${state.watchers === 1 ? "" : "s"} recorded pools in the last 6 hours${seenList()}</span>`;
+    const list = document.getElementById("watchers-list");
+    const m = cache["watchers:seen"]?.v as Map<string, number> | undefined;
+    if (list && m && state)
+      list.innerHTML = `<ul class="timeline">${[...m.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([who, l]) => `<li class="good">${accountLink(who)} <span class="small muted">last recorded a pool at ${blockLink(l)}, ${agoWords(Math.max(0, state!.round - l))}</span></li>`)
+        .join("")}</ul>`;
     draw();
     setTimeout(load, 20_000);
   };
@@ -849,6 +863,120 @@ const seenList = () => {
   const m = cache["watchers:seen"]?.v as Map<string, number> | undefined;
   return m?.size ? `: ${[...m.keys()].map(accountLink).join(", ")}` : "";
 };
+
+// ---------- watchers tab ----------
+
+function watchers() {
+  if (!isDeployed) {
+    main().innerHTML = `<section class="block"><h2>Watchers</h2>${mainnetNotDeployedCard()}</section>`;
+    return;
+  }
+  main().innerHTML = `
+    <section class="block flat watchers-page">
+      <div class="micro">Watchers</div>
+      <h2>Run a watcher, see who's watching</h2>
+      <p class="muted" style="max-width:720px">A watcher is a small program that checks every Hatch vault every few seconds and sends the exit or move when a rule is true. It pays network fees and earns 0.1 XLM per move. It can't take anything: each vault checks every request itself.</p>
+
+      <div class="micro" style="margin-top:28px">How a watcher knows your rules</div>
+      <ol class="steps-plain">
+        <li><b>You sign your rules in this app.</b> They're stored in your own vault contract on Stellar, not on any server.</li>
+        <li><b>A watcher lists every vault</b> from Hatch's factory contract (${contractLink(A.factory)}). Contract addresses are built into the watcher image, so it needs no account here and never talks to this website.</li>
+        <li><b>It reads each vault's rules and asks the vault itself</b> whether a warning sign is true or a move pays. Only then does it send a transaction.</li>
+        <li><b>Your vault checks the rule again on-chain.</b> If it isn't true right now, the request is refused. Exits only ever pay your wallet.</li>
+      </ol>
+
+      <div class="watch-block" style="margin-top:32px">
+        <div class="watch-copy">
+          <div class="micro">Working right now</div>
+          <p id="watchers-count" class="watch-count" aria-live="polite"><span class="sk w40"></span></p>
+          <div id="watchers-list"></div>
+          <p class="small muted">Counted from the chain: accounts that recorded a pool snapshot at any pool's latest record or its last 6 hourly ones. Anyone running a watcher appears here within an hour.</p>
+        </div>
+        <figure class="term-wrap">
+          <pre class="term" id="term" aria-label="A watcher's live screen, drawn from the chain right now"></pre>
+          <figcaption class="small muted">The screen \`docker compose exec watcher node bot/view.ts\` opens, drawn here from the chain.</figcaption>
+        </figure>
+      </div>
+
+      <section style="margin-top:40px">
+        <div class="micro">Build your compose file</div>
+        <p class="muted" style="max-width:720px">Pick your settings and download a ready compose.yml. It never contains your key: that stays in a .env file or your shell.</p>
+        <form id="cb" class="cb-grid">
+          <label class="field">Name of this watcher<input type="text" name="name" value="hatch-watcher" pattern="[a-z0-9][a-z0-9_.-]*" spellcheck="false" /></label>
+          <label class="field">Stellar RPC<input type="text" name="rpc" value="${esc(net.rpcUrl)}" spellcheck="false" /></label>
+          <label class="field">Backup RPC (optional)<input type="text" name="fallback" placeholder="https://…" spellcheck="false" /></label>
+          <label class="field">If it stops<select name="restart"><option value="always">Restart it, always</option><option value="unless-stopped">Restart it, unless I stopped it</option></select></label>
+          <fieldset class="field cb-key"><legend>Where your watcher's key lives</legend>
+            <label class="row"><input type="radio" name="key" value="env" checked /> A .env file next to compose.yml (recommended)</label>
+            <label class="row"><input type="radio" name="key" value="shell" /> A variable in my shell (nothing on disk)</label>
+          </fieldset>
+        </form>
+        <div class="cb-out">
+          <pre class="term term-file" id="cb-yaml" aria-label="Your compose.yml"></pre>
+          <div class="row"><button type="button" id="cb-dl">Download compose.yml</button><button type="button" class="ghost" id="cb-copy">Copy</button></div>
+          <div class="micro" style="margin-top:20px">Then run</div>
+          <div class="term-cmds" id="cb-cmds" role="group" aria-label="Commands to run your watcher"></div>
+        </div>
+      </section>
+
+      <section style="margin-top:40px">
+        <div class="micro">Every step, and options without the CLI</div>
+        ${watcherSteps()}
+      </section>
+    </section>`;
+  wireWatcherBlock();
+  wireComposeBuilder();
+}
+
+function composeYaml(o: { name: string; rpc: string; fallback: string; restart: string }) {
+  const name = /^[a-z0-9][a-z0-9_.-]*$/.test(o.name) ? o.name : "hatch-watcher";
+  return `# Hatch watcher, built at ${SITE_URL}/#/watchers
+# Your key is never in this file: it comes from .env or your shell.
+services:
+  watcher:
+    image: ${IMAGE}
+    container_name: ${name}
+    restart: ${o.restart === "unless-stopped" ? "unless-stopped" : "always"}
+    environment:
+      HATCH_BOT_SECRET: \${HATCH_BOT_SECRET:?set HATCH_BOT_SECRET in .env or your shell}
+      HATCH_RPC: ${JSON.stringify(o.rpc.trim() || net.rpcUrl)}
+${o.fallback.trim() ? `      HATCH_RPC_FALLBACK: ${JSON.stringify(o.fallback.trim())}\n` : ""}`;
+}
+
+function wireComposeBuilder() {
+  const f = document.getElementById("cb") as HTMLFormElement | null;
+  if (!f) return;
+  const val = () => {
+    const g = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value;
+    return { name: g("name"), rpc: g("rpc"), fallback: g("fallback"), restart: g("restart"), key: (f.querySelector("input[name=key]:checked") as HTMLInputElement).value };
+  };
+  const draw = () => {
+    const o = val();
+    const yaml = composeYaml(o);
+    $("#cb-yaml").textContent = yaml;
+    const keyCmd = isMainnet ? "stellar keys generate my-watcher" : "stellar keys generate my-watcher --network testnet --fund";
+    const cmds =
+      o.key === "env"
+        ? [keyCmd, 'echo "HATCH_BOT_SECRET=$(stellar keys show my-watcher)" > .env', "docker compose up -d", "docker compose exec watcher node bot/view.ts"]
+        : [keyCmd, 'export HATCH_BOT_SECRET="$(stellar keys show my-watcher)"', "docker compose up -d", "unset HATCH_BOT_SECRET", "docker compose exec watcher node bot/view.ts"];
+    $("#cb-cmds").innerHTML =
+      `<div class="term-line"><span class="term-prompt" aria-hidden="true">#</span><code>put compose.yml in an empty folder, then from that folder:</code></div>` +
+      cmds.map((c) => `<div class="term-line"><span class="term-prompt" aria-hidden="true">$</span><code>${esc(c)}</code></div>`).join("") +
+      `<button type="button" class="small" data-copy="${esc(cmds.join("\n"))}">Copy commands</button>`;
+    ($("#cb-copy") as HTMLElement).dataset.copy = yaml;
+  };
+  f.addEventListener("input", draw);
+  f.addEventListener("change", draw);
+  $("#cb-dl").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([composeYaml(val())], { type: "text/yaml" }));
+    a.download = "compose.yml";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  ($("#cb-copy") as HTMLElement).setAttribute("data-copy", "");
+  draw();
+}
 
 function heroPill(ws: WatcherStatus, fetchedAt = Date.now()) {
   const hero = document.getElementById("hero-watcher");
