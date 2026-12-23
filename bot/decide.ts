@@ -65,3 +65,15 @@ export function rotate<T>(ids: T[], me: string): T[] {
 
 /** Exits first (money at risk), then moves. */
 export const urgency = (a: Action) => (a.kind === "exit" || a.kind === "prove-and-exit" ? 0 : a.kind === "rebalance" ? 1 : 2);
+
+/**
+ * Next test-feed price: toward the real market price, at most `maxStep` (a fraction) per refresh,
+ * so the feed can never fake a jump past the smallest rule (20%). No market price: hold.
+ */
+export function stepToward(current: bigint, market: bigint | null, maxStep = 0.05): bigint {
+  if (market == null || market <= 0n || current <= 0n) return current > 0n ? current : (market ?? current);
+  const bps = BigInt(Math.round(maxStep * 10_000));
+  const hi = (current * (10_000n + bps)) / 10_000n;
+  const lo = (current * (10_000n - bps)) / 10_000n;
+  return market > hi ? hi : market < lo ? lo : market;
+}

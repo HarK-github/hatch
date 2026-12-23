@@ -49,3 +49,12 @@ test("watchers start at different vaults and exits go before moves", () => {
   const acts = [{ kind: "rebalance", to: "x", gainBps: 60 }, { kind: "none" }, { kind: "exit", reason: "public" }] as const;
   assert.deepEqual([...acts].sort((a, b) => urgency(a) - urgency(b)).map((a) => a.kind), ["exit", "rebalance", "none"]);
 });
+
+test("test feed steps toward the market price, at most 5% a refresh", async () => {
+  const { stepToward } = await import("./decide.ts");
+  assert.equal(stepToward(1_000_000n, 1_141_717n), 1_050_000n);
+  assert.equal(stepToward(1_100_000n, 1_141_717n), 1_141_717n);
+  assert.equal(stepToward(1_000_000n, 500_000n), 950_000n);
+  assert.equal(stepToward(1_000_000n, null), 1_000_000n);
+  assert.equal(stepToward(0n, 1_141_717n), 1_141_717n);
+});

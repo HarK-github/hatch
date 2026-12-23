@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import * as h from "../sdk/hatch.ts";
-import { decide, isExpectedRevert, isHealthyRound, rotate, urgency, type Action, type VaultView } from "./decide.ts";
+import { decide, isExpectedRevert, isHealthyRound, rotate, stepToward, urgency, type Action, type VaultView } from "./decide.ts";
 import { screen, type WatchState } from "./screen.ts";
 import { tmpdir } from "node:os";
 import { factsHash, review, REVIEW_MODEL, reviewerEnabled, VERDICTS } from "./review.ts";
@@ -61,7 +61,11 @@ const oracleAdmin = !isMainnet && A.oracle && (process.env.HATCH_ORACLE_SECRET |
 const POKE_EVERY = 12; // ~1 minute while calm
 const MOVE_CHECK_EVERY = 60; // ~5 minutes
 const REVIEW_EVERY_MS = 60 * 60_000;
-const ORACLE_EVERY_MS = 6 * 60 * 60_000;
+const ORACLE_EVERY_MS = 60 * 60_000;
+// real XLM/USD: the last hourly close of XLM/USDC (Circle) on Stellar's own exchange, on mainnet
+const MARKET_XLM_URL =
+  "https://horizon.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_type=credit_alphanum4&counter_asset_code=USDC&counter_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&resolution=3600000&order=desc&limit=1";
+const DRILL_XLM = 1_000_000n; // Storm stays at a fixed $0.10: fire drills crash and restore it
 const RETRY_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -280,14 +284,27 @@ let nextOracleAt = 0;
 async function oracleUpkeep() {
   if (!oracleAdmin || Date.now() < nextOracleAt) return;
   let ok = true;
-  // shortcut: a refresh landing mid-drill resets Storm's fake price; drills take ~2 min, refreshes are 6 h apart
-  for (const [oracle, asset, price] of [A.oracle, A.drill?.oracle].filter(Boolean).flatMap((o) => [[o, A.tokens.XLM, 1_000_000n], [o, A.tokens.HUSDC, 10_000_000n]] as const)) {
+  // Harbor and Meadow follow the real XLM price, 5% a refresh at most (the smallest rule is a 20% jump)
+  const market = await fetch(MARKET_XLM_URL, { signal: AbortSignal.timeout(10_000) })
+    .then((r) => r.json())
+    .then((j: any) => BigInt(Math.round(Number(j._embedded.records[0].close) * 1e7)))
+    .catch(() => null);
+  const now = await read(A.oracle, "lastprice", [h.assetVal({ stellar: A.tokens.XLM })]).then((p: any) => BigInt(p?.price ?? 0)).catch(() => 0n);
+  const xlm = stepToward(now, market);
+  if (market == null) log("test price feed: no market price, holding");
+  // shortcut: a refresh landing mid-drill resets Storm's fake price; drills take ~2 min, refreshes are an hour apart
+  const sets: [string, string, bigint][] = [
+    [A.oracle, A.tokens.XLM, xlm > 0n ? xlm : DRILL_XLM],
+    [A.oracle, A.tokens.HUSDC, 10_000_000n],
+    ...(A.drill?.oracle ? ([[A.drill.oracle, A.tokens.XLM, DRILL_XLM], [A.drill.oracle, A.tokens.HUSDC, 10_000_000n]] as [string, string, bigint][]) : []),
+  ];
+  for (const [oracle, asset, price] of sets) {
     const r = await send(oracle, "set_price", [h.assetVal({ stellar: asset }), h.i128(price)], oracleAdmin).catch((e) => {
       roundUnexpectedErrors++;
       log("test price feed:", e?.message ?? e);
       return null;
     });
-    if (r) log("test price feed refreshed");
+    if (r) log(`test price feed refreshed${oracle === A.oracle && asset === A.tokens.XLM ? `: XLM $${(Number(price) / 1e7).toFixed(4)}${market ? ` (market $${(Number(market) / 1e7).toFixed(4)})` : ""}` : ""}`);
     else ok = false;
   }
   nextOracleAt = Date.now() + (ok ? ORACLE_EVERY_MS : RETRY_MS);
