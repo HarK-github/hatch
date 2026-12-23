@@ -115,3 +115,24 @@ pub trait Review {
 
 #[allow(unused)]
 fn _unused(_: String) {}
+
+// SEP-40 price feed (the pool's own oracle, from get_config)
+#[contracttype]
+#[derive(Clone, Debug)]
+pub enum Asset {
+    Stellar(Address),
+    Other(soroban_sdk::Symbol),
+}
+
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct PriceData {
+    pub price: i128,
+    pub timestamp: u64,
+}
+
+#[contractclient(name = "OracleClient")]
+pub trait Oracle {
+    fn lastprice(env: Env, asset: Asset) -> Option<PriceData>;
+    fn decimals(env: Env) -> u32;
+}

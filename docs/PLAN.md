@@ -575,3 +575,15 @@ The home page today (main.ts :701-758) stacks: the hero with an example vault â†
 **Not done**
 - A schedule for drills (GitHub Action, needs the repo); cash-drain (AI proof) and bad-debt drills.
 - The watcher image is published on Docker Hub as `harshkkk/hatch-watcher:latest` (public; checked an anonymous pull).
+
+## 19. Three additions (built)
+
+Status: all three are built and on testnet. USDC vaults: `Rules.peg_bps`, `Reason::OffPeg` (8), test `usdc_vault_exits_when_the_dollar_slips`, app coin switch. Partial exit was already in the vault (`Phase::Exiting`). Shield: `contracts/hatch_shield` + `wallet/`, test `shield_lets_anyone_bring_money_home_only_on_a_warning_sign`, `npm run shield-drill`. Finding: the policy runs inside Blend's `submit`, and Soroban forbids re-entering the pool, so the shield is two steps (`arm`, then withdraw while armed). Left: AI alarms for shielded wallets, and smart-wallet setup in the app.
+
+1. **USDC vaults.** Most savings on Stellar are in USDC, not XLM. A vault can hold USDC; for a dollar coin, the warning sign is "it is no longer worth $1" (a small drift, e.g. 0.5%), not a 20% price jump. Each asset gets its own warning levels.
+2. **Partial exit.** In an attack the thief borrows the pool's free cash first, so taking everything out at once can fail. The exit takes whatever cash is there now, marks the vault "still exiting", and watchers retry the rest until it is all back in the owner's wallet.
+3. **Protect money already in Blend.** No move into a Hatch vault: the user adds a rule to their Stellar smart wallet that allows exactly one action, "withdraw my Blend position back to me", and only when a public warning sign or a proven AI alarm fires. Not checked yet: whether Stellar smart-wallet policies can grant that one action.
+
+**Optional, for the pitch**
+- Other apps can ask Hatch's AI checker whether a pool is healthy, backed by a proof.
+- A fee only on yield above a base rate; deposits and exits stay free.

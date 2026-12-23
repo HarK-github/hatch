@@ -11,6 +11,8 @@ export type WatchState = {
   watchers: number | null; // accounts seen recording pools in the last 6 hours
   vaults: number;
   withMoney: number | null;
+  /** smart wallets guarded by hatch_shield */
+  shields?: number;
   pools: PoolLine[];
   recent: string[]; // newest last
 };
@@ -43,7 +45,7 @@ export function screen(s: WatchState, t: number, color = true): string {
     `${c(1, "HATCH WATCHER")}   ${dim(`${s.net}${s.me ? ` · ${short(s.me)}` : ""}`)}`,
     `${beat} ${s.live ? "live" : starting ? "starting" : "can't reach Stellar"} ${dim("·")} ${SPIN[t % 4]} ${s.me ? `round ${s.round}` : `block ${s.round.toLocaleString("en-US")}`} ${dim("· checks every ~5 s")}`,
     `${c(1, s.watchers == null ? "…" : String(s.watchers))} watcher${s.watchers === 1 ? "" : "s"} seen in the last 6 h`,
-    `${c(1, String(s.vaults))} vault${s.vaults === 1 ? "" : "s"}${s.withMoney == null ? "" : ` ${dim("·")} ${s.withMoney} with money to protect`}`,
+    `${c(1, String(s.vaults))} vault${s.vaults === 1 ? "" : "s"}${s.withMoney == null ? "" : ` ${dim("·")} ${s.withMoney} with money to protect`}${s.shields ? ` ${dim("·")} ${s.shields} shielded wallet${s.shields === 1 ? "" : "s"}` : ""}`,
     dim("each vault checks every request itself"),
     "",
   ];

@@ -42,5 +42,26 @@
     "undo": {
       "tx": "dcf9a28d4879c5afe38ab898310653b38b22ae3f18b701a3132b781c255b6b4d"
     }
+  },
+  {
+    "kind": "shield",
+    "at": "2026-12-23T17:23:10.157Z",
+    "wallet": "CDJEUE744GDKYRSBOMWJ5Q3UK6AMWQUI3PEQ3OKTQ25PYYE3D24ZL7QA",
+    "pool": "CADFUM7ABTH6A26PAZOVINND5WQ7EVMLL6YI3AVMPVIEQWSXR5GW5YOS",
+    "deposited": "500000182",
+    "attack": {
+      "tx": "92a66778380cecf2118e58e0166b2b0a121978186bd3c47930d3cc756d1177c9",
+      "ledger": 6404586
+    },
+    "exit": {
+      "tx": "2803ae4d552d1ec1e5c75d66bc6aaebeb75bb50e535a47b695e6592c47053537",
+      "ledger": 6404592,
+      "amount": "500000184",
+      "remaining": "2",
+      "keeper": "GCIKC44TBQVUQHGM42L5UUQIKPC6M66JOGHKTCQHJM3BKGT77XLDBNIT"
+    },
+    "undo": {
+      "tx": "a59d7eeaba46a116c133bf4cd5b6400f1c51cbe0d6da8ec3c7c47064c6738b55"
+    }
   }
 ]

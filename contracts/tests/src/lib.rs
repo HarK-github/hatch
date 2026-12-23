@@ -12,3 +12,4 @@ mod registry;
 mod yieldblox_replay;
 mod zk;
 mod autopilot;
+mod shield;

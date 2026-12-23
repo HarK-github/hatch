@@ -18,7 +18,8 @@
     "demo": "node scripts/demo.ts",
     "s1": "node scripts/s1.ts",
     "hatch": "node cli/hatch.ts",
-    "drill": "node scripts/drill.ts"
+    "drill": "node scripts/drill.ts",
+    "shield-drill": "node scripts/shield.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

@@ -211,12 +211,27 @@ for (const [k, p] of Object.entries(pools)) {
   await step(`${k} lend`, () => submitReq(lender, A[k], [req(0, XLM, p.lend * U)]));
   await step(`${k} borrow`, () => submitReq(borrower, A[k], [req(2, USDC, 3_000n * U), req(4, XLM, p.borrow * U)]));
 }
+// test USDC earns in Harbor and Meadow too, at different rates, so USDC vaults have somewhere to move
+const usdcBorrow: Record<string, bigint> = { pool_harbor: 300n, pool_meadow: 900n };
+for (const [k, b] of Object.entries(usdcBorrow)) {
+  await step(`${k} usdc lend`, () => submitReq(admin, A[k], [req(0, USDC, 1_500n * U)]));
+  await step(`${k} usdc borrow`, () => submitReq(borrower, A[k], [req(4, USDC, b * U)]));
+}
+// anyone can swap test XLM for test USDC on Stellar's exchange: the issuer keeps a standing offer
+await step("usdc offer", () =>
+  classic(admin, Operation.manageSellOffer({ selling: new Asset("HUSDC", admin.publicKey()), buying: Asset.native(), amount: "1000000", price: "9" })),
+);
 
 // ---------- 5. Hatch Autopilot ----------
-for (const c of ["hatch_memory", "hatch_zk", "hatch_review", "hatch_vault", "hatch_factory"]) {
+for (const c of ["hatch_memory", "hatch_zk", "hatch_review", "hatch_factory", "hatch_shield"]) {
   A.wasm[c] ??= upload(`target/wasm32v1-none/release/${c}.wasm`);
   save();
 }
+// the vault code changes between builds: upload is idempotent and returns its hash
+A.wasm.hatch_vault = upload("target/wasm32v1-none/release/hatch_vault.wasm");
+// OpenZeppelin smart wallet (wallet/): people who keep money in Blend directly add a shield to it
+A.wasm.hatch_wallet = upload("wallet/target/wasm32v1-none/release/hatch_wallet.wasm");
+save();
 const memory = await deploy("memory", A.wasm.hatch_memory, []);
 const ZK_DELAY = 60; // ~5 minutes on testnet (mainnet: a day or more), so users can see a new model coming
 const zk = await deploy("zk", A.wasm.hatch_zk, [h.addr(admin.publicKey()), h.u32(ZK_DELAY)]);
@@ -226,6 +241,7 @@ const factory = await deploy(`factory_${A.wasm.hatch_vault.slice(0, 8)}`, A.wasm
 if (A.factory && A.factory !== factory && !(A.old_factories ??= []).includes(A.factory)) A.old_factories.push(A.factory);
 A.factory = factory;
 save();
+const shield = await deploy("shield", A.wasm.hatch_shield, [h.addr(memory)]);
 
 // the model: only its verifying key goes on-chain (and in zk/models/); the trees stay private
 const vkFile = readFileSync(new URL("../zk/secret/vk.json", import.meta.url), "utf8");
@@ -263,5 +279,5 @@ A.reader = admin.publicKey(); // the app simulates public reads from this funded
 A.deployed_ledger ??= (await srv.getLatestLedger()).sequence; // the first deploy: events before it aren't Hatch's
 save();
 for (const p of [...A.pools, A.pool_storm]) await call(admin, memory, "poke", [h.addr(p)]);
-console.log("\nAutopilot is live on testnet:", JSON.stringify({ factory, memory, zk, review, model: A.model, pools: A.pools }, null, 2));
+console.log("\nAutopilot is live on testnet:", JSON.stringify({ factory, shield, memory, zk, review, model: A.model, pools: A.pools }, null, 2));
 

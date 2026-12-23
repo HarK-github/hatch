@@ -43,6 +43,7 @@ fn rules(e: &Env, a: &Address, b: &Address) -> vault::Rules {
         exit_status: 4,
         ai_exit: true,
         model_pin: None,
+        peg_bps: 0,
     }
 }
 
@@ -374,4 +375,29 @@ fn only_the_owner_controls_money() {
     // one vault per owner and asset
     assert!(t.factory.mock_all_auths().try_create(&owner, &t.w.xlm, &rules(e, &t.a, &t.b).into_val(e)).is_err());
     let _: Vec<Address> = t.factory.vaults(&0, &10);
+}
+
+#[test]
+fn usdc_vault_exits_when_the_dollar_slips() {
+    let t = Auto::new();
+    let e = &t.w.env;
+    let owner = t.w.user(0);
+    crate::fixture::mint(e, &t.w.usdc, &owner, 1_000 * UNIT);
+    let r = vault::Rules { peg_bps: 200, ..rules(e, &t.a, &t.b) };
+    let id = t.factory.mock_all_auths().create(&owner, &t.w.usdc, &r.into_val(e));
+    let v = vault::Client::new(e, &id);
+    v.mock_all_auths().deposit(&(1_000 * UNIT), &Some(t.a.clone()));
+    t.run(HOUR);
+    let keeper = Address::generate(e);
+    // $0.99: inside the 2% band, no reason
+    t.w.price(&t.w.usdc, 9_900_000);
+    assert_eq!(v.warning(), None);
+    assert_eq!(code(v.try_exit(&keeper, &None)), 10, "NoReason");
+    // $0.97: off the peg, anyone can get the owner out
+    t.w.price(&t.w.usdc, 9_700_000);
+    assert_eq!(v.warning(), Some(8));
+    let got = v.exit(&keeper, &None);
+    assert!(got >= 1_000 * UNIT - UNIT / 10 - 1, "got {got}");
+    assert_eq!(balance(e, &t.w.usdc, &owner), 100 * UNIT + got, "user() gave 100 USDC for tips");
+    assert_eq!(v.info().pool, None);
 }

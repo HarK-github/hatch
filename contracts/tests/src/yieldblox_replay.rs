@@ -379,6 +379,7 @@ fn yieldblox_autopilot() {
         exit_status: 4,
         ai_exit,
         model_pin: if ai_exit { Some(model.clone()) } else { None },
+        peg_bps: 0,
     };
     let ranked = xlm_depositors(&env, &pool, &xlm);
     let xlm_token = soroban_sdk::token::TokenClient::new(&env, &xlm);

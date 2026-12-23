@@ -3,6 +3,7 @@
 import {
   Address,
   authorizeInvocation,
+  authorizeEntry,
   contract,
   Keypair,
   nativeToScVal,
@@ -355,4 +356,99 @@ export async function pokeLedgers(net: Net, source: string, memory: string, pool
     }),
   );
   return out;
+}
+
+// ---------- hatch_shield: exits for OpenZeppelin smart wallets ----------
+
+/** stellar-accounts AuthPayload with no signers: the shield rule's policy is the authorization. */
+export function policyOnlyAuth(ruleId: number) {
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("context_rule_ids"), val: xdr.ScVal.scvVec([xdr.ScVal.scvU32(ruleId)]) }),
+    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("signers"), val: xdr.ScVal.scvMap([]) }),
+  ]);
+}
+
+/** `pool.submit(wallet, wallet, wallet, reqs)` sent by `source`, authorized by the wallet's
+ *  shield rule (the guard must be armed first). Returns the assembled, unsigned tx. */
+export async function prepareShieldExit(net: Net, source: string, pool: string, wallet: string, ruleId: number, reqs: xdr.ScVal[]) {
+  const w = addr(wallet);
+  const args = [w, w, w, xdr.ScVal.scvVec(reqs)];
+  return prepareWithWalletAuth(net, source, pool, "submit", args, wallet, async () => ({ signatureScVal: policyOnlyAuth(ruleId) }), [])
+}
+
+const countNodes = (inv: any): number => 1 + (inv.subInvocations ?? []).reduce((n: number, s: any) => n + countNodes(s), 0);
+
+/** Record the authorization a call needs, sign `wallet`'s part with `sign` (and add `extra`
+ *  entries), then simulate again so the wallet's check is paid for. */
+async function prepareWithWalletAuth(
+  net: Net,
+  source: string,
+  contractId: string,
+  method: string,
+  args: xdr.ScVal[],
+  wallet: string,
+  sign: (payload: Uint8Array, nodes: number) => Promise<{ signatureScVal: xdr.ScVal }>,
+  extra: xdr.SorobanAuthorizationEntry[] | ((payload: Uint8Array, nodes: number) => xdr.SorobanAuthorizationEntry[]),
+) {
+  const rec = await prepare(net, source, contractId, method, args);
+  const until = (await server(net).getLatestLedger()).sequence + 60;
+  const auth: xdr.SorobanAuthorizationEntry[] = [];
+  for (const a of (rec.sim.result?.auth ?? []) as any[]) {
+    const c = a.credentials?.addressV2 ?? a.credentials?.address;
+    if (!c || Address.fromScAddress(c.address).toString() !== wallet) {
+      auth.push(a);
+      continue;
+    }
+    const nodes = countNodes(a.rootInvocation);
+    let paid: Uint8Array = new Uint8Array();
+    auth.push(
+      await authorizeEntry(a, (async (_pre: unknown, payload: Uint8Array) => ((paid = payload), sign(payload, nodes))) as any, until, net.passphrase, wallet),
+    );
+    auth.push(...(typeof extra === "function" ? extra(paid, nodes) : extra));
+  }
+  return (await prepare(net, source, contractId, method, args, auth)).tx;
+}
+
+/** A call that needs `wallet` (an OpenZeppelin smart wallet) to authorize, approved by its
+ *  owner key (a Delegated signer on rule `ruleId`) who is also the transaction source.
+ *  Returns the assembled tx; the caller signs it with the owner key. */
+export async function prepareAsWallet(net: Net, owner: string, wallet: string, contractId: string, method: string, args: xdr.ScVal[], ruleId = 0) {
+  const ids = (n: number) => xdr.ScVal.scvVec(Array.from({ length: n }, () => xdr.ScVal.scvU32(ruleId)));
+  const signer = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Delegated"), addr(owner)]);
+  return prepareWithWalletAuth(
+    net,
+    owner,
+    contractId,
+    method,
+    args,
+    wallet,
+    async (_payload, n) => ({
+      signatureScVal: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("context_rule_ids"), val: ids(n) }),
+        new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("signers"), val: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: signer, val: xdr.ScVal.scvBytes(Buffer.alloc(0)) })]) }),
+      ]),
+    }),
+    // the wallet asks its owner: require_auth_for_args((AuthDigestPreimage,)), covered by the tx source
+    (payload, n) => [
+      new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+        rootInvocation: new xdr.SorobanAuthorizedInvocation({
+          function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+            new xdr.InvokeContractArgs({
+              contractAddress: new Address(wallet).toScAddress(),
+              functionName: "__check_auth",
+              args: [
+                xdr.ScVal.scvMap([
+                  new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("account"), val: addr(wallet) }),
+                  new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("context_rule_ids"), val: ids(n) }),
+                  new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("signature_payload"), val: xdr.ScVal.scvBytes(Buffer.from(payload)) }),
+                ]),
+              ],
+            }),
+          ),
+          subInvocations: [],
+        }),
+      }),
+    ],
+  );
 }

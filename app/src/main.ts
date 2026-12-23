@@ -2,7 +2,7 @@ import "./polyfill.ts";
 import "./style.css";
 import { StellarWalletsKit, Networks } from "@creit.tech/stellar-wallets-kit";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
-import { Keypair, TransactionBuilder, xdr, scValToNative } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Operation, TransactionBuilder, xdr, scValToNative } from "@stellar/stellar-sdk";
 import depTestnet from "../../deployments.testnet.json";
 import depMainnet from "../../deployments.mainnet.json";
 import trace from "../../backtest/yieldblox-trace.json";
@@ -30,6 +30,19 @@ const net: h.Net = isMainnet
   ? { rpcUrl: MAINNET_RPC, passphrase: h.MAINNET.passphrase, hatch: dep.hatch_evac ?? "" }
   : { ...h.TESTNET, hatch: dep.hatch_evac };
 const XLM: string = dep.xlm;
+// The coin a vault holds: XLM, or test USDC on testnet (Harbor and Meadow lend it). One vault per coin.
+const COIN_KEY = "hatch-coin";
+const USDC: string | undefined = isMainnet ? undefined : A.tokens?.HUSDC;
+const COIN: "XLM" | "USDC" = USDC && localStorage.getItem(COIN_KEY) === "USDC" ? "USDC" : "XLM";
+const ASSET: string = COIN === "USDC" ? USDC! : XLM;
+/** USDC vaults also leave when the pool's USDC price is this far from $1 (bps). */
+const PEG_BPS = 200;
+const coinSwitch = () =>
+  USDC
+    ? `<span class="coin" role="group" aria-label="Which coin">${(["XLM", "USDC"] as const)
+        .map((c) => `<button type="button" class="ghost small${c === COIN ? " on" : ""}" data-coin="${c}" aria-pressed="${c === COIN}">${c}</button>`)
+        .join("")}</span>`
+    : "";
 const READER: string = A.reader || ""; // any funded account: public reads are simulations
 const EXPLORER = isMainnet ? "https://stellar.expert/explorer/public" : "https://stellar.expert/explorer/testnet";
 const MAINNET = "https://stellar.expert/explorer/public";
@@ -43,7 +56,8 @@ const REPO_URL: string = (import.meta.env.VITE_REPO_URL ?? "").replace(/\/$/, ""
 const LEDGERS_PER_YEAR = 6_307_200;
 const LEDGERS_PER_HOUR = 720;
 const POOL_NAMES: Record<string, string> = A.pool_names ?? {};
-const POOLS: string[] = A.pools ?? [];
+// Blend's own testnet pool lends Blend's test USDC, not Hatch's: USDC vaults use Harbor and Meadow
+const POOLS: string[] = COIN === "USDC" ? [A.pool_harbor, A.pool_meadow] : (A.pools ?? []);
 const POOL_ABOUT: Record<string, string> = isMainnet
   ? {}
   : {
@@ -59,6 +73,7 @@ const REASONS: Record<number, string> = {
   5: "the AI watcher saw an attack pattern and proved it on-chain",
   6: "finishing an exit that started earlier",
   7: "you asked to take everything out",
+  8: "the pool priced your dollar coin 2% or more away from $1",
 };
 const VERDICTS = ["Fine", "Watch", "Stop moves in", "Warn users"];
 const VERDICT_PILL = ["green", "indigo", "amber", "red"];
@@ -71,7 +86,7 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "
 const num = (n: number, dp = 2) => n.toLocaleString("en-US", { maximumFractionDigits: dp });
 const signed = (n: number, dp = 1) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${num(Math.abs(n), dp)}`;
 const commas = (s: string) => s.replace(/\d{4,}(\.\d+)?/g, (m) => num(Number(m), 2));
-const xlm = (stroops: bigint | number) => `${num(Number(stroops) / 1e7, 2)} XLM`;
+const xlm = (stroops: bigint | number) => `${num(Number(stroops) / 1e7, 2)} ${COIN}`;
 const pct = (bps: number, dp = 2) => `${num(bps / 100, dp)}%`;
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const contractLink = (id: string, label?: string) => `<a href="${EXPLORER}/contract/${id}" target="_blank" rel="noreferrer" class="mono" title="${id}">${esc(label ?? short(id))}</a>`;
@@ -86,7 +101,7 @@ const read = (c: string, m: string, args: xdr.ScVal[] = []) => h.read(net, READE
 const safe = async <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 async function findVault(who: string): Promise<string | null> {
   for (const f of FACTORIES) {
-    const v = await safe(read(f, "vault_of", [h.addr(who), h.addr(XLM)]));
+    const v = await safe(read(f, "vault_of", [h.addr(who), h.addr(ASSET)]));
     if (v) return v;
   }
   return null;
@@ -178,9 +193,9 @@ function disconnect() {
   go("#/home");
 }
 
-const walletBalance = () => cached(`bal:${me}`, 20_000, () => safe(read(XLM, "balance", [h.addr(me)])));
+const walletBalance = () => cached(`bal:${me}:${COIN}`, 20_000, () => safe(read(ASSET, "balance", [h.addr(me)])));
 const forgetWallet = () => {
-  delete cache[`bal:${me}`];
+  delete cache[`bal:${me}:${COIN}`];
   delete cache[`events:${vaultId}`];
 };
 
@@ -300,7 +315,7 @@ async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<
 /** Value-per-share growth over the longest window the memory contract has, as a yearly rate. */
 async function earned(pool: string): Promise<{ bps: number | null; hours: number }> {
   for (const hours of [72, 24, 6, 2, 1]) {
-    const g = await safe(read(A.memory, "growth", [h.addr(pool), h.addr(XLM), h.u32(hours * LEDGERS_PER_HOUR)]));
+    const g = await safe(read(A.memory, "growth", [h.addr(pool), h.addr(ASSET), h.u32(hours * LEDGERS_PER_HOUR)]));
     if (g) {
       const start = Number(g.b_rate_start);
       const span = g.to_ledger - g.from_ledger;
@@ -316,13 +331,13 @@ function poolData(id: string): Promise<PoolView> {
       safe(read(A.memory, "live", [h.addr(id)])),
       safe(read(id, "get_config")),
       safe(read(A.review, "latest", [h.addr(id)])),
-      safe(read(A.memory, "live_features", [h.addr(id), h.addr(XLM)])),
+      safe(read(A.memory, "live_features", [h.addr(id), h.addr(ASSET)])),
       earned(id),
       safe(h.wasmHash(net, id)),
     ]);
     let supplied = 0;
     let borrowed = 0;
-    const i = live?.assets?.indexOf(XLM) ?? -1;
+    const i = live?.assets?.indexOf(ASSET) ?? -1;
     if (i >= 0) {
       const r = live.reserves[i];
       supplied = Number((BigInt(r.b_supply) * BigInt(r.b_rate)) / 10n ** 12n) / 1e7;
@@ -463,7 +478,7 @@ const formatSecAgo = (sec: number) => {
 const rateHistory = (pool: string) =>
   cached(`hist:${pool}`, 60_000, async () => {
     const hs: any[] = (await safe(read(A.memory, "history", [h.addr(pool)]))) ?? [];
-    const pts = hs.map((s) => ({ l: Number(s.ledger), b: s.b_rates[s.assets.indexOf(XLM)] })).filter((p) => p.b != null);
+    const pts = hs.map((s) => ({ l: Number(s.ledger), b: s.b_rates[s.assets.indexOf(ASSET)] })).filter((p) => p.b != null);
     const out: { l: number; bps: number }[] = [];
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1];
@@ -704,6 +719,12 @@ document.addEventListener("click", (e) => {
     route();
   }
   if (t.closest(".connect")) walletHelp();
+  const cs = t.closest("[data-coin]") as HTMLElement | null;
+  if (cs && cs.dataset.coin !== COIN) {
+    localStorage.setItem(COIN_KEY, cs.dataset.coin!);
+    location.reload(); // every read and the vault lookup follow the coin
+  }
+  if (t.closest("#get-usdc")) busy(t.closest("#get-usdc") as HTMLButtonElement, "Check your wallet…", getUsdc);
   const sn = t.closest("[data-switch-net]") as HTMLElement | null;
   if (sn) switchNetwork(sn.dataset.switchNet as "testnet" | "mainnet");
   const mx = t.closest("[data-max]") as HTMLElement | null;
@@ -898,6 +919,8 @@ function watchers() {
         </figure>
       </div>
 
+${A.shield ? shieldHtml() : ""}
+
       <section style="margin-top:40px">
         <div class="micro">Build your compose file</div>
         <p class="muted" style="max-width:720px">Pick your settings and download a ready compose.yml. It never contains your key: that stays in a .env file or your shell.</p>
@@ -926,6 +949,39 @@ function watchers() {
     </section>`;
   wireWatcherBlock();
   wireComposeBuilder();
+  if (A.shield) loadShields();
+}
+
+/** Money already in Blend, guarded without a vault: hatch_shield on an OpenZeppelin smart wallet. */
+function shieldHtml() {
+  const rule = `add_context_rule(
+  CallContract(<pool>), "hatch shield", None, [],
+  { ${A.shield}: { pool: <pool>, asset: <coin>,
+      exit_status: 4, price_jump_bps: 5000 } })`;
+  return `
+      <section style="margin-top:40px">
+        <div class="micro">Already in Blend? The Hatch shield</div>
+        <p class="muted" style="max-width:720px">If your money already sits in a Blend pool from an OpenZeppelin smart wallet, you don't have to move it into a vault. Add one rule to your wallet: no signer, only that pool, checked by Hatch's shield policy (${contractLink(A.shield)}). After that, a watcher may withdraw your position back to your own wallet, and only while the pool shows a public warning sign. The rule allows nothing else: no borrowing, no other coins, no paying anyone.</p>
+        <ol class="steps-plain">
+          <li><b>A watcher sees a warning sign</b> (a frozen pool, a price jump, a share-value drop, or new pool code) and arms your shield. Arming checks the pool on-chain and lasts about 5 minutes.</li>
+          <li><b>It asks the pool to send your money to your wallet.</b> The pool asks your wallet, your wallet runs the shield, and the shield allows only a withdrawal to you while armed.</li>
+        </ol>
+        <p class="small muted" style="margin-top:12px">Shielded wallets on ${NET_LOWER}: <b id="shield-count">…</b></p>
+        <div id="shield-list" class="small"></div>
+        <div class="micro" style="margin-top:16px">The rule your wallet adds</div>
+        <pre class="term term-file" aria-label="The rule a wallet adds">${esc(rule)}</pre>
+        <p class="small muted">Watchers run the shield for every wallet that adds it; no sign-up. Adding the rule takes a smart wallet with OpenZeppelin's smart-account contract (${esc("stellar-accounts")} 0.8).</p>
+      </section>`;
+}
+async function loadShields() {
+  const n = Number((await safe(read(A.shield, "count", []))) ?? 0);
+  const gs: [string, number][] = n ? ((await safe(read(A.shield, "guards", [h.u32(0), h.u32(n)]))) ?? []) : [];
+  // a guard its owner removed reads as none
+  const live = (await Promise.all(gs.map(async ([w, r]) => ({ w, g: await safe(read(A.shield, "guard", [h.addr(w), h.u32(r)])) })))).filter((x) => x.g) as { w: string; g: any }[];
+  const c = document.getElementById("shield-count");
+  if (c) c.textContent = String(live.length);
+  const l = document.getElementById("shield-list");
+  if (l) l.innerHTML = live.length ? `<ul class="plain">${live.map(({ w, g }) => `<li>${contractLink(w)} guards its ${g.params.asset === XLM ? "XLM" : "coin"} in ${esc(poolName(g.params.pool))}</li>`).join("")}</ul>` : "";
 }
 
 function composeYaml(o: { name: string; rpc: string; fallback: string; restart: string }) {
@@ -1074,8 +1130,10 @@ async function modelPin(existing?: Uint8Array | null): Promise<xdr.ScVal> {
   const pin = existing ?? (await safe(read(A.zk, "current", [])));
   return pin ? h.bytes(pin) : xdr.ScVal.scvVoid();
 }
-function rulesVal(d: Draft, pin: xdr.ScVal) {
+/** `peg`: the vault's peg rule; leave undefined for vaults made before it existed (their rules have no such field). */
+function rulesVal(d: Draft, pin: xdr.ScVal, peg?: number) {
   return h.struct({
+    ...(peg === undefined ? {} : { peg_bps: h.u32(peg) }),
     ai_exit: xdr.ScVal.scvBool(d.ai),
     cooldown: h.u32(LEDGERS_PER_HOUR),
     exit_status: h.u32(4),
@@ -1095,10 +1153,10 @@ function rulesSentence(d: Draft) {
   const moves =
     d.pools.length < 2
       ? "With one pool on your list, watchers never move it. Tick a second pool to let them chase a better rate."
-      : `Watchers may move it only to a pool on that list that really paid at least <b>${pct(d.gain)} a year more</b> over <b>${holdWords(d.hold)}</b>, at most <b>${d.moves} time${d.moves === 1 ? "" : "s"} a week</b>, and only if the move should earn back its 0.1 XLM fee twice within a month.`;
-  return `Your XLM may sit only in <b>${esc(list(d.pools.map(poolName)))}</b>, or come back to your wallet.
+      : `Watchers may move it only to a pool on that list that really paid at least <b>${pct(d.gain)} a year more</b> over <b>${holdWords(d.hold)}</b>, at most <b>${d.moves} time${d.moves === 1 ? "" : "s"} a week</b>, and only if the move should earn back its 0.1 ${COIN} fee twice within a month.`;
+  return `Your ${COIN} may sit only in <b>${esc(list(d.pools.map(poolName)))}</b>, or come back to your wallet.
     ${moves}
-    It comes back to your wallet if a pool freezes, a price jumps by <b>${pct(d.jump, 0)}</b> or more between two checks, share value drops, or the pool's code changes${d.ai ? ", <b>or the AI watcher proves an attack pattern</b>" : ""}.`;
+    It comes back to your wallet if a pool freezes, a price jumps by <b>${pct(d.jump, 0)}</b> or more between two checks, share value drops, ${COIN === "USDC" ? `the pool prices USDC <b>${pct(PEG_BPS, 0)} or more away from $1</b>, ` : ""}or the pool's code changes${d.ai ? ", <b>or the AI watcher proves an attack pattern</b>" : ""}.`;
 }
 
 // the YieldBlox fake price, as the pool itself saw it
@@ -1182,17 +1240,17 @@ async function setupFlow(title: string) {
   const step = (i: number) => `Step ${i + 1} of 3 · `;
   main().innerHTML = `
     <div class="micro">Set up</div>
-    <h2>${title}</h2>
-    <p class="muted">${me ? "Two signatures: one creates your own vault contract with these rules, one moves your XLM in." : "Try it without a wallet: change anything below and see exactly what you'd sign. You connect a wallet only when you deploy."}</p>
+    <div class="row between"><h2 style="margin:0">${title}</h2>${coinSwitch()}</div>
+    <p class="muted">${me ? "Two signatures: one creates your own vault contract with these rules, one moves your ${COIN} in." : "Try it without a wallet: change anything below and see exactly what you'd sign. You connect a wallet only when you deploy."}</p>
     <ol class="stepper" aria-label="Steps"><li>Choose pools</li><li>Set rules</li><li>Deploy &amp; deposit</li></ol>
     <form id="f" class="stack" novalidate>
       ${rulesFields(views, d, step)}
       <div class="card stack">
         <div class="micro">${step(2)}Deploy &amp; deposit</div>
-        <label class="field" for="amt">How much XLM to put in</label>
-        <div class="row"><input id="amt" type="number" min="1" step="any" value="${d.amt}" inputmode="decimal" aria-describedby="amt-err" style="flex:1;min-width:120px" />${bal !== null ? `<button type="button" class="ghost small" data-max="#amt" data-max-val="${maxAmount(bal, 20)}">Max</button>` : ""}</div>
+        <label class="field" for="amt">How much ${COIN} to put in</label>
+        <div class="row"><input id="amt" type="number" min="1" step="any" value="${d.amt}" inputmode="decimal" aria-describedby="amt-err" style="flex:1;min-width:120px" />${bal !== null ? `<button type="button" class="ghost small" data-max="#amt" data-max-val="${maxAmount(bal, feeKeep())}">Max</button>` : ""}</div>
         <p class="small bad-text" id="amt-err" role="alert" hidden></p>
-        <p class="small muted">${bal !== null ? `You have ${xlm(BigInt(bal))}. Keep a few XLM for fees.` : "Keep a few XLM in your wallet for fees."}</p>
+        <p class="small muted">${bal !== null ? `You have ${xlm(BigInt(bal))}.${COIN === "XLM" ? " Keep a few XLM for fees." : ""}` : "Keep a few XLM in your wallet for fees."}</p>${COIN === "USDC" && me ? usdcHelp(bal) : ""}
         <div class="soft"><div class="micro">What you'd sign</div><p class="small" id="sum" style="margin:6px 0 0"></p></div>
         <div id="yb"></div>
         <div class="row between"><span class="muted small">${me ? "Your wallet shows each request before you sign." : "Nothing is signed until you approve it in your wallet."}</span>
@@ -1203,7 +1261,7 @@ async function setupFlow(title: string) {
   $("#f").onsubmit = (e) => {
     e.preventDefault();
     draft = readForm();
-    const err = amountError(draft.amt, bal);
+    const err = amountError(draft.amt, bal, feeKeep());
     const box = $("#amt-err");
     box.hidden = !err;
     box.textContent = err ?? "";
@@ -1213,15 +1271,36 @@ async function setupFlow(title: string) {
   };
 }
 
+/** XLM to leave for network fees; a USDC vault pays them from the XLM balance instead. */
+const feeKeep = () => (COIN === "XLM" ? 20 : 0);
+/** Test USDC is Hatch's own testnet dollar (not Circle's): its issuer keeps a standing offer on
+ *  Stellar's exchange, so anyone can trade test XLM for it in one signed transaction. */
+function usdcHelp(bal: string | bigint | null) {
+  if (bal !== null && BigInt(bal) >= 10_000_000n) return "";
+  return `<div class="soft small" style="margin-top:8px">You need test USDC: Hatch's own test dollar, which Harbor and Meadow lend out. <button type="button" class="ghost small" id="get-usdc">Trade 100 test XLM for it</button><br /><span class="muted">One trade on Stellar's exchange at 9 XLM per USDC, signed in your wallet. It also adds test USDC to your wallet's list of assets.</span></div>`;
+}
+async function getUsdc() {
+  const usd = new Asset("HUSDC", A.usdc_issuer);
+  const tx = new TransactionBuilder(await h.server(net).getAccount(me), { fee: "100000", networkPassphrase: net.passphrase })
+    .addOperation(Operation.changeTrust({ asset: usd }))
+    .addOperation(Operation.pathPaymentStrictSend({ sendAsset: Asset.native(), sendAmount: "100", destination: me, destAsset: usd, destMin: "10", path: [] }))
+    .setTimeout(120)
+    .build();
+  const { signedTxXdr } = await wallet.signTransaction(tx.toXDR());
+  const r = await h.send(net, TransactionBuilder.fromXDR(signedTxXdr, net.passphrase));
+  forgetWallet();
+  toast(`Done: test USDC is in your wallet. ${txLink(r.hash)}`);
+  route();
+}
 const maxAmount = (bal: string | bigint, keep: number) => Math.max(0, Math.floor(Number(bal) / 1e7 - keep));
 /** Why an amount can't be put in, or null. `bal` is the wallet balance in stroops, if known. */
 function amountError(amt: number, bal: string | bigint | null, keep = 20): string | null {
-  if (!Number.isFinite(amt)) return "Enter how much XLM to put in.";
-  if (amt <= 0) return "Enter an amount over 0 XLM.";
-  if (amt < 1) return "Enter at least 1 XLM. Smaller amounts can't cover the 0.1 XLM watcher fee for a move.";
+  if (!Number.isFinite(amt)) return `Enter how much ${COIN} to put in.`;
+  if (amt <= 0) return `Enter an amount over 0 ${COIN}.`;
+  if (amt < 1) return `Enter at least 1 ${COIN}. Smaller amounts can't cover the 0.1 ${COIN} watcher fee for a move.`;
   // keep: creating a vault costs network fees (about 17 test XLM in our run); a deposit, a few
   if (bal !== null && amt > maxAmount(bal, keep))
-    return `Enter at most ${num(maxAmount(bal, keep), 0)} XLM. Keep about ${keep} XLM in your wallet for network fees.`;
+    return keep ? `Enter at most ${num(maxAmount(bal, keep), 0)} XLM. Keep about ${keep} XLM in your wallet for network fees.` : `You have ${num(maxAmount(bal, 0), 2)} ${COIN}.`;
   return null;
 }
 
@@ -1232,8 +1311,8 @@ const toStroops = (amt: number) => BigInt(Math.round(amt * 1e7));
 async function deploy(views: PoolView[], d: Draft) {
   if (!d.pools.length) throw new Error("Pick at least one pool.");
   const done: string[] = [];
-  const res = await submit(A.factory, "create", [h.addr(me), h.addr(XLM), rulesVal(d, await modelPin())]);
-  vaultId = await read(A.factory, "vault_of", [h.addr(me), h.addr(XLM)]);
+  const res = await submit(A.factory, "create", [h.addr(me), h.addr(ASSET), rulesVal(d, await modelPin(), COIN === "USDC" ? PEG_BPS : 0)]);
+  vaultId = await read(A.factory, "vault_of", [h.addr(me), h.addr(ASSET)]);
   done.push(`vault created (${txLink(res.hash)})`);
   try {
     const amount = toStroops(d.amt);
@@ -1350,12 +1429,12 @@ async function dashboard() {
         ? "A rule fired and your vault is bringing your money back. Watchers finish as soon as the pool has cash."
         : "Your vault holds no money in a pool right now.";
   main().innerHTML = `<div class="flat">
-    <div class="row between"><div><div class="micro">Dashboard</div><h2 style="margin:0">Your vault</h2></div>
+    <div class="row between"><div><div class="micro">Dashboard</div><h2 style="margin:0">Your ${COIN} vault</h2></div>${coinSwitch()}
       <span class="small muted">${contractLink(vaultId)} ${tip(`Your own vault contract on Stellar ${NET_LOWER}. Only you can withdraw from it, and it moves money only the way your rules allow.`)}</span></div>
     <section class="split">
       <div class="stack">
         <div class="row between"><span class="micro">In your vault</span><span>${status}${tip(statusTip)}</span></div>
-        <div class="big">${value ? xlm(BigInt(value)) : "0 XLM"}</div>
+        <div class="big">${value ? xlm(BigInt(value)) : `0 ${COIN}`}</div>
         <p class="small" style="margin:0">${
           pool
             ? `In <b>${esc(poolName(pool))}</b>, paying <b class="nowrap">${p?.earnedBps != null ? `${pct(p.earnedBps)} a year` : "(measuring)"}</b>${tip(`The pool's own rate${p?.earnedBps != null ? `, measured on-chain over the last ${num(p.earnedHours, 0)} hours` : ""}. Everyone in the pool earns the same rate.`)}`
@@ -1369,9 +1448,9 @@ async function dashboard() {
             : `<b>No alerts.</b> <span class="muted">Your vault hasn't had to get you out.</span>`
         }</div>
         <form id="add" class="row" novalidate>
-          <label class="sr" for="add-amt">XLM to add</label>
-          <input id="add-amt" type="number" min="1" step="any" placeholder="XLM to add" inputmode="decimal" style="flex:1;min-width:120px" />${bal !== null ? `<button type="button" class="ghost small" data-max="#add-amt" data-max-val="${maxAmount(bal, 2)}">Max</button>` : ""}
-          <button type="submit" id="add-go">Add XLM</button>
+          <label class="sr" for="add-amt">${COIN} to add</label>
+          <input id="add-amt" type="number" min="1" step="any" placeholder="${COIN} to add" inputmode="decimal" style="flex:1;min-width:120px" />${bal !== null ? `<button type="button" class="ghost small" data-max="#add-amt" data-max-val="${maxAmount(bal, COIN === "XLM" ? 2 : 0)}">Max</button>` : ""}
+          <button type="submit" id="add-go">Add ${COIN}</button>
         </form>
         <p class="small muted" style="margin:0">${bal !== null ? `Your wallet holds ${xlm(BigInt(bal))}.` : ""}</p>
         <div class="row between">
@@ -1450,7 +1529,7 @@ async function dashboard() {
     busy($("#save") as HTMLButtonElement, "Check your wallet…", async () => {
       const nd = readForm();
       if (!nd.pools.length) throw new Error("Pick at least one pool.");
-      const res = await submit(vaultId!, "set_rules", [rulesVal(nd, await modelPin(info.rules?.model_pin))]);
+      const res = await submit(vaultId!, "set_rules", [rulesVal(nd, await modelPin(info.rules?.model_pin), info.rules?.peg_bps === undefined ? undefined : Number(info.rules.peg_bps))]);
       toast(`Rules saved. ${txLink(res.hash)}`);
       history.replaceState(null, "", "#/dashboard");
       refresh();
@@ -1460,7 +1539,7 @@ async function dashboard() {
     e.preventDefault();
     busy($("#add-go") as HTMLButtonElement, "Check your wallet…", async () => {
       const raw = ($("#add-amt") as HTMLInputElement).value;
-      const err = amountError(raw === "" ? NaN : Number(raw), bal, 2);
+      const err = amountError(raw === "" ? NaN : Number(raw), bal, COIN === "XLM" ? 2 : 0);
       if (err) throw new Error(err);
       const amount = toStroops(Number(raw));
       const target = pool ? xdr.ScVal.scvVoid() : h.addr(bestPool(views, d.pools));
@@ -1630,13 +1709,13 @@ async function pools(el: HTMLElement) {
 // ---------- fire drills ----------
 
 type Drill = {
-  kind: "price" | "freeze";
+  kind: "price" | "freeze" | "shield";
   at: string;
   deposited: string;
   attack: { tx: string; ledger: number };
   exit: { tx: string; ledger: number; keeper: string; amount: string; reason: number } | null;
 };
-const DRILL_WORDS = { price: "Fake price: XLM 100× on Storm's price feed", freeze: "Pool frozen by its admin" };
+const DRILL_WORDS = { price: "Fake price: XLM 100× on Storm's price feed", freeze: "Pool frozen by its admin", shield: "Fake price, money held in Blend by a shielded smart wallet" };
 
 /** Real crashes Hatch stages on Storm, its drill-only test pool. Newest first. */
 function drillsHtml() {
@@ -1646,14 +1725,14 @@ function drillsHtml() {
   return `
     <div style="margin-top:32px">
       <div class="micro">Fire drills on testnet</div>
-      <p class="muted" style="max-width:680px">Every so often Hatch crashes Storm for real: a test pool that exists only for drills, so no one else's money is in it. A drill vault holds test XLM there with the public rules on. The watcher isn't told about the drill: it has to notice the crash, send the exit, and the vault checks the reason itself. Caught <b>${caught} of ${ds.length}</b>.</p>
+      <p class="muted" style="max-width:680px">Every so often Hatch crashes Storm for real: a test pool that exists only for drills, so no one else's money is in it. A drill vault holds test XLM there with the public rules on. Shield drills use a smart wallet that keeps its test XLM in Storm directly, with no Hatch vault, only a Hatch shield rule. The watcher isn't told about the drill: it has to notice the crash and send the exit, and the vault or the wallet checks the reason itself. Caught <b>${caught} of ${ds.length}</b>.</p>
       <ul class="timeline" style="margin-top:12px">${ds
         .map((d) => {
           const when = new Date(d.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
           const crash = `crash ${txLink(d.attack.tx, `block ${d.attack.ledger.toLocaleString("en-US")}`)}`;
           if (!d.exit) return `<li class="bad"><b>${DRILL_WORDS[d.kind]}: missed.</b> No watcher got the vault out within 10 minutes.<br /><span class="small muted">${when} · ${crash}</span></li>`;
           const blocks = d.exit.ledger - d.attack.ledger;
-          return `<li class="good"><b>${DRILL_WORDS[d.kind]}: out in ${blocks} block${blocks === 1 ? "" : "s"} (about ${Math.max(5, blocks * 5)} s).</b> ${xlm(BigInt(d.exit.amount))} of ${xlm(BigInt(d.deposited))} back to the owner, because ${esc(REASONS[d.exit.reason] ?? "a rule fired")}.<br /><span class="small muted">${when} · ${crash} · exit ${txLink(d.exit.tx, `block ${d.exit.ledger.toLocaleString("en-US")}`)} sent by watcher ${accountLink(d.exit.keeper)}</span></li>`;
+          return `<li class="good"><b>${DRILL_WORDS[d.kind]}: out in ${blocks} block${blocks === 1 ? "" : "s"} (about ${Math.max(5, blocks * 5)} s).</b> ${xlmPlain(BigInt(d.exit.amount))} of ${xlmPlain(BigInt(d.deposited))} back ${d.kind === "shield" ? "in the wallet, because the price jumped and the shield was armed" : `to the owner, because ${esc(REASONS[d.exit.reason] ?? "a rule fired")}`}.<br /><span class="small muted">${when} · ${crash} · exit ${txLink(d.exit.tx, `block ${d.exit.ledger.toLocaleString("en-US")}`)} sent by watcher ${accountLink(d.exit.keeper)}</span></li>`;
         })
         .join("")}</ul>
     </div>`;

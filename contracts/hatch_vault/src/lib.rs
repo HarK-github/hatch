@@ -23,7 +23,7 @@ use soroban_sdk::{
 };
 
 mod ext;
-use ext::{MemoryClient, PoolClient, Proof, Request, ReviewClient, ZkClient};
+use ext::{MemoryClient, OracleClient, PoolClient, Proof, Request, ReviewClient, ZkClient};
 
 pub const LEDGERS_PER_YEAR: i128 = 6_307_200; // 5 s ledgers
 const BPS: i128 = 10_000;
@@ -63,6 +63,9 @@ pub struct Rules {
     pub ai_exit: bool,
     /// Only accept alarms from this model (None: the verifier's current model).
     pub model_pin: Option<BytesN<32>>,
+    /// For a dollar coin: exit when the pool's price for the vault asset is this far from $1 (bps, 0 = off).
+    /// A low price lets borrowers take more of it against the same collateral.
+    pub peg_bps: u32,
 }
 
 #[contracttype]
@@ -119,6 +122,7 @@ pub enum Reason {
     ModelAlarm = 5,
     Continuing = 6,
     OwnerRequest = 7,
+    OffPeg = 8,
 }
 
 #[contracterror]
@@ -438,6 +442,7 @@ fn check_rules(e: &Env, r: &Rules) {
         || r.cooldown < MIN_COOLDOWN
         || r.min_hold == 0
         || r.price_jump_bps == 0
+        || r.peg_bps > 5_000
     {
         panic_with_error!(e, Error::BadRules);
     }
@@ -552,6 +557,9 @@ fn public_reason(e: &Env, i: &Info, pool: &Address) -> Option<Reason> {
         if c.status >= i.rules.exit_status {
             return Some(Reason::PoolStatus);
         }
+        if i.rules.peg_bps > 0 && off_peg(e, &c.oracle, &i.asset, i.rules.peg_bps) {
+            return Some(Reason::OffPeg);
+        }
     }
     if code_hash(pool) != i.pinned {
         return Some(Reason::CodeChanged);
@@ -567,6 +575,16 @@ fn public_reason(e: &Env, i: &Info, pool: &Address) -> Option<Reason> {
         }
     }
     None
+}
+
+/// The oracle's price for `asset` is at least `bps` away from $1. A failing oracle reads as false.
+fn off_peg(e: &Env, oracle: &Address, asset: &Address, bps: u32) -> bool {
+    let o = OracleClient::new(e, oracle);
+    let (Ok(Ok(Some(p))), Ok(Ok(d))) = (o.try_lastprice(&ext::Asset::Stellar(asset.clone())), o.try_decimals()) else {
+        return false;
+    };
+    let one = 10i128.pow(d.min(18));
+    (p.price - one).abs() * BPS >= bps as i128 * one
 }
 
 fn check_alarm(e: &Env, i: &Info, pool: &Address, a: &AlarmProof) {

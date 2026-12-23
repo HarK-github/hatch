@@ -44,8 +44,7 @@ p { margin: 0 0 12px; }
 .top { position: sticky; top: 18px; z-index: 20; display: flex; align-items: center; gap: 16px; width: calc(100% - 32px); max-width: 1120px; margin: 18px auto 0; padding: 10px 18px; background: rgba(240, 238, 250, 0.52); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.42); border-radius: 16px; box-shadow: 0 8px 24px -18px rgba(8, 9, 9, 0.35); }
 .brand { display: flex; align-items: center; gap: 10px; font-family: "Epilogue"; font-weight: 300; font-size: 1.15rem; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
 .brand .thin { font-family: "DM Sans"; font-style: normal; font-weight: 400; letter-spacing: 0; }
-.logo { width: 28px; height: 28px; border-radius: 9px; background: var(--ink); position: relative; }
-.logo::after { content: ""; position: absolute; left: 8px; top: 10px; width: 9px; height: 9px; border-left: 3px solid var(--bg); border-top: 3px solid var(--bg); transform: rotate(45deg); }
+.logo { width: 32px; height: 32px; border-radius: 9px; background: url("/hatch-logo.png") center / cover no-repeat; flex: none; }
 nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 nav a { padding: 8px 12px; border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 400; white-space: nowrap; }
 nav a:hover { background: var(--card); }
@@ -383,3 +382,8 @@ td[data-label="Last checked"] { white-space: nowrap; }
 .term-file { min-height: 0; color: #e6e6e6; margin-bottom: 12px; }
 @media (max-width: 720px) { .cb-grid { grid-template-columns: 1fr; } }
 .cb-key input { width: auto; flex: none; margin: 0; }
+
+/* XLM / USDC switch */
+.coin { display: inline-flex; gap: 4px; }
+.coin button { min-height: 32px; padding: 4px 12px; }
+.coin button.on { border-color: var(--ink); color: var(--ink); background: var(--card); }

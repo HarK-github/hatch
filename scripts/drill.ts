@@ -66,6 +66,7 @@ if (!vault) {
       min_gain_bps: h.u32(50),
       min_hold: h.u32(1440),
       model_pin: pin ? h.bytes(pin) : xdr.ScVal.scvVoid(),
+      peg_bps: h.u32(0),
       pools: h.vec([h.addr(STORM)]),
       price_jump_bps: h.u32(5000),
       tip: h.i128(1_000_000n),

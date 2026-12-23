@@ -322,6 +322,56 @@ const HORIZON = isMainnet ? "https://horizon.stellar.org" : "https://horizon-tes
 const watched = () => [...A.pools, ...(A.drill ? [A.drill.pool] : [])];
 let nextWatchersAt = 0;
 /** Refresh the screen's pool table, and every 5 minutes, who else is watching. */
+/** Smart wallets with a Hatch shield on a Blend pool: when the pool shows a warning sign,
+ *  arm the guard, then withdraw what the pool can pay back to the wallet. */
+const SCALAR_12 = 1_000_000_000_000n;
+async function shieldRound() {
+  if (!A.shield) return;
+  const n = Number(await read(A.shield, "count", []).catch(() => 0));
+  const guards: [string, number][] = n ? await read(A.shield, "guards", [h.u32(0), h.u32(n)]).catch(() => []) : [];
+  if (guards.length !== view.shields) log(`shield: ${guards.length} smart wallet${guards.length === 1 ? "" : "s"} guarded`);
+  view.shields = guards.length;
+  for (const [wallet, rule] of guards) {
+    const who = `wallet ${wallet.slice(0, 6)}`;
+    const g = await read(A.shield, "guard", [h.addr(wallet), h.u32(rule)]).catch(() => null);
+    if (!g) continue; // removed by its owner
+    const { pool, asset } = g.params;
+    const [res, pos] = await Promise.all([read(pool, "get_reserve", [h.addr(asset)]).catch(() => null), read(pool, "get_positions", [h.addr(wallet)]).catch(() => null)]);
+    if (!res || !pos) {
+      log(`${who}: couldn't read its pool position`);
+      continue;
+    }
+    const idx = String(res.config.index);
+    const d = res.data;
+    const bRate = BigInt(d.b_rate);
+    let cash = ((BigInt(d.b_supply) * bRate) / SCALAR_12 - (BigInt(d.d_supply) * BigInt(d.d_rate)) / SCALAR_12) * 9_999n / 10_000n;
+    const reqs: xdr.ScVal[] = [];
+    for (const [type, map] of [[1, pos.supply], [3, pos.collateral]] as const) {
+      const have = (BigInt(map?.[idx] ?? 0) * bRate) / SCALAR_12;
+      const amt = have < cash ? have : cash;
+      if (amt > 0n) {
+        reqs.push(h.struct({ address: h.addr(asset), amount: h.i128(amt), request_type: h.u32(type) }));
+        cash -= amt;
+      }
+    }
+    if (!reqs.length) continue; // nothing in the pool, or no cash to take yet
+    const warning = await read(A.shield, "warning", [h.addr(wallet), h.u32(rule)]).catch(() => null);
+    if (warning === null || warning === undefined) continue;
+    if (!(await trySend(`${who} arm shield (sign ${warning})`, A.shield, "arm", [h.addr(wallet), h.u32(rule)]))) continue;
+    try {
+      const r = await withRpc(async (net) => {
+        const tx = await h.prepareShieldExit(net, me, pool, wallet, Number(rule), reqs);
+        tx.sign(bot!);
+        return h.send(net, tx);
+      });
+      log(`${who} shield exit from ${A.pool_names?.[pool] ?? pool.slice(0, 6)}: ${EXPLORER}/tx/${r.hash}`);
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      if (!isExpectedRevert(msg)) roundUnexpectedErrors++;
+      log(`${who} shield exit: not now (${msg.match(/Error\([^)]*\)/)?.[0] ?? msg.slice(0, 80)})`);
+    }
+  }
+}
 async function refreshView(ledger: number) {
   ledger = await withRpc(async (n) => (await h.server(n).getLatestLedger()).sequence).catch(() => ledger);
   view.pools = await Promise.all(
@@ -409,6 +459,7 @@ for (;; round++) {
         if (p) await trySend(`${who} exit (model alarm, proven)`, id, "exit", [h.addr(me), p]);
       } else if (act.kind === "rebalance") await trySend(`${who} move to ${A.pool_names?.[act.to] ?? act.to} (+${act.gainBps} bps/yr)`, id, "rebalance", [h.addr(me), h.addr(act.to)]);
     }
+    await shieldRound();
     if (round % 12 === 0) await reviewPools();
     if (round % 6 === 0) await refreshView(ledger).catch(() => {});
   } catch (e: any) {
