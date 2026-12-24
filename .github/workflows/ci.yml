@@ -11,6 +11,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: stellar contract build # tests load the contracts as Wasm
+      - run: cd wallet && stellar contract build # the shield tests load it
+      - run: cargo build --release
+        working-directory: zk # the proof tests run it
+      - run: zk/target/release/hatch-zk selftest zk/fixtures/selftest # its proving key isn't in git
       - run: cargo test
       - run: npm ci
       - run: npm run test:js

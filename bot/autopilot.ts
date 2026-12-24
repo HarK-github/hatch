@@ -10,7 +10,8 @@
 //   - for every vault: finishes partial exits, exits on a public warning, moves to a
 //     better-paying pool on the owner's list
 //   - tier 1, only with the private model files (HATCH_MODEL_DIR, default zk/secret):
-//     scores each pool live, and on an alarm proves it and exits the vaults that allow it
+//     scores each pool live, and on an alarm proves it and exits the vaults that allow it.
+//     Keep older models in subfolders, for vaults whose owners haven't switched (bot/models.ts)
 //   - tier 2, only when signed in to the Claude API: reviews each pool every hour and
 //     signs the verdict on-chain (needs the reviewer key, HATCH_REVIEWER_KEY)
 //   - testnet only: keeps Hatch's test price feed fresh, signed by its admin key
@@ -24,6 +25,7 @@ import path from "node:path";
 import { Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import * as h from "../sdk/hatch.ts";
 import { decide, isExpectedRevert, isHealthyRound, rotate, stepToward, urgency, type Action, type VaultView } from "./decide.ts";
+import { alarmVal, baselines, loadModels, modelFor, snapLedgers } from "./models.ts";
 import { screen, type WatchState } from "./screen.ts";
 import { tmpdir } from "node:os";
 import { factsHash, review, REVIEW_MODEL, reviewerEnabled, VERDICTS } from "./review.ts";
@@ -53,7 +55,8 @@ const me = bot.publicKey();
 const MODEL_DIR = process.env.HATCH_MODEL_DIR ?? fileURLToPath(new URL("../zk/secret", import.meta.url));
 const REVIEWS_DIR = process.env.HATCH_REVIEWS_DIR ?? fileURLToPath(new URL("./reviews", import.meta.url));
 const ZK_BIN = fileURLToPath(new URL(`../zk/target/release/hatch-zk${process.platform === "win32" ? ".exe" : ""}`, import.meta.url));
-const tier1 = existsSync(`${MODEL_DIR}/pk.bin`) && existsSync(ZK_BIN);
+const models = existsSync(ZK_BIN) ? loadModels(MODEL_DIR, A.model) : new Map<string, string>();
+const tier1 = models.size > 0;
 const tier2 = reviewerEnabled() && (process.env.HATCH_REVIEWER_SECRET || process.env.HATCH_REVIEWER_KEY);
 const reviewer = tier2 ? keyFrom("HATCH_REVIEWER_SECRET", "HATCH_REVIEWER_KEY") : null;
 // Testnet only: never overwrite an oracle on mainnet
@@ -76,7 +79,7 @@ const STATUS_FILE = process.env.HATCH_STATUS ?? path.join(tmpdir(), "hatch-watch
 const view: WatchState = { net: isMainnet ? "mainnet" : "testnet", me: "", round: 0, live: false, watchers: null, vaults: 0, withMoney: null, pools: [], recent: [] };
 const QUIET = /^(poke |test price feed|rpc:|tier 0|autopilot watcher)/; // routine or shown in the header
 const log = (...a: unknown[]) => {
-  const line = [new Date().toISOString().slice(11, 19), ...a].join(" ");
+  const line = [new Date().toISOString().slice(11, 19), ...a].join(" ").replace(/\s+/g, " "); // one line, or it breaks the screen
   if (!QUIET.test(String(a[0] ?? ""))) view.recent = [...view.recent, line.length > 100 ? line.slice(0, 99) + "…" : line].slice(-8);
   if (!TTY) console.log(line);
 };
@@ -103,6 +106,13 @@ async function withRpc<T>(fn: (n: h.Net) => Promise<T>): Promise<T> {
 }
 
 const read = (c: string, m: string, args: xdr.ScVal[]) => withRpc((n) => h.read(n, me, c, m, args));
+/** A read a safety check depends on: a failure is logged and marks the round unhealthy, never "all calm". */
+const checkedRead = (what: string, c: string, m: string, args: xdr.ScVal[] = []) =>
+  read(c, m, args).catch((e) => {
+    roundUnexpectedErrors++;
+    log(`couldn't read ${what}:`, String(e?.message ?? e).slice(0, 80));
+    return undefined;
+  });
 async function send(contract: string, method: string, args: xdr.ScVal[], who = bot!) {
   return withRpc(async (n) => {
     const { tx } = await h.prepare(n, who.publicKey(), contract, method, args);
@@ -128,73 +138,84 @@ const zk = async (args: string[]) => {
     const { stdout } = await execFileAsync(ZK_BIN, args, { maxBuffer: 4 * 1024 * 1024 });
     return { ok: true, out: String(stdout) };
   } catch (e: any) {
-    return { ok: false, out: String(e?.stdout ?? "") };
+    return { ok: false, out: String(e?.stderr || e?.message || e).trim().slice(0, 120) };
   }
 };
-const i64s = (xs: (number | bigint)[]) => h.vec(xs.map((x) => nativeToScVal(BigInt(x), { type: "i64" })));
-const bytes = (hex: string) => xdr.ScVal.scvBytes(Buffer.from(hex, "hex"));
 // Phase is a numbered enum on-chain (0 Idle, 1 Active, 2 Exiting)
 const phaseOf = (p: any): VaultView["phase"] => (typeof p === "number" ? (["Idle", "Active", "Exiting"] as const)[p] : Array.isArray(p) ? p[0] : p);
 
 let cachedModel: { at: number; hash: string } | null = null;
 async function currentModel(): Promise<string> {
   if (cachedModel && Date.now() - cachedModel.at < 60_000) return cachedModel.hash;
-  const raw = await read(A.zk, "current", []).catch(() => null);
+  const raw = await checkedRead("the live AI model", A.zk, "current");
+  if (raw === undefined) return cachedModel?.hash ?? A.model;
   const hash = raw ? Buffer.from(raw).toString("hex") : A.model;
   cachedModel = { at: Date.now(), hash };
   return hash;
 }
 
+const missingModel = new Set<string>(); // vaults already warned about
 const lastPoke: Record<string, number> = {};
-const prevSnapLedger: Record<string, number> = {};
-function recordSnap(pool: string, ledger: number | undefined) {
-  if (!ledger) return;
-  if (lastPoke[pool] && lastPoke[pool] < ledger) prevSnapLedger[pool] = lastPoke[pool];
-  lastPoke[pool] = ledger;
-}
 async function poke(pool: string, ledger: number, force = false) {
   if (!force && ledger < (lastPoke[pool] ?? 0) + POKE_EVERY) return;
-  const prev = lastPoke[pool];
   const r = await trySend(`poke ${A.pool_names?.[pool] ?? pool.slice(0, 6)}`, A.memory, "poke", [h.addr(pool)]);
-  if (r) {
-    if (prev && prev < ledger) prevSnapLedger[pool] = prev;
-    lastPoke[pool] = ledger;
+  if (r) lastPoke[pool] = ledger;
+}
+
+const alarms = async (dir: string, f: bigint[]) => {
+  const r = await zk(["score", `${dir}/model.json`, f.map(String).join(",")]);
+  if (!r.ok) throw new Error(`the AI model didn't run: ${r.out}`); // broken is not the same as quiet
+  return JSON.parse(r.out).alarm === true;
+};
+
+type StoredAlarm = { from: number; to: number; f: bigint[] };
+const storedCache = new Map<string, StoredAlarm | null>(); // the answer only changes with a new snapshot
+
+/** Does the newest stored snapshot alarm against one of the few before it? Looking past the last one
+ *  matters: a routine snapshot, ours or another watcher's, can land in the middle of an attack. */
+async function storedAlarm(model: string, pool: string, asset: string): Promise<StoredAlarm | null> {
+  const dir = models.get(model);
+  if (!dir) return null;
+  const [to, ...older] = baselines(await withRpc((n) => snapLedgers(h.server(n), A.memory, pool)));
+  if (!to) return null;
+  const k = `${model}:${pool}:${asset}`, at = `${k}:${to}`;
+  if (!storedCache.has(at)) {
+    let hit: StoredAlarm | null = null;
+    const fs: (bigint[] | null)[] = await Promise.all(older.map((from) => read(A.memory, "pair", [h.addr(pool), h.addr(asset), h.u32(from), h.u32(to)])));
+    for (const [i, from] of older.entries()) {
+      const f = fs[i];
+      if (f && (await alarms(dir, f))) {
+        hit = { from, to, f };
+        break;
+      }
+    }
+    for (const old of storedCache.keys()) if (old.startsWith(k)) storedCache.delete(old);
+    storedCache.set(at, hit);
   }
+  return storedCache.get(at)!;
 }
 
-/** Tier 1: is the private model alarmed on this pool/asset right now? */
-async function liveAlarm(pool: string, asset: string) {
-  if (!tier1) return false;
-  const f = await read(A.memory, "live_features", [h.addr(pool), h.addr(asset)]).catch(() => null);
-  if (!f) return false;
-  const r = await zk(["score", `${MODEL_DIR}/model.json`, f.map(String).join(",")]);
-  return r.ok && JSON.parse(r.out).alarm === true;
+/** Tier 1: is this private model alarmed on this pool/asset right now? */
+async function liveAlarm(model: string, pool: string, asset: string) {
+  const dir = models.get(model);
+  if (!dir) return false;
+  const f = await read(A.memory, "live_features", [h.addr(pool), h.addr(asset)]);
+  return Boolean((f && (await alarms(dir, f))) || (await storedAlarm(model, pool, asset)));
 }
 
-/** Store the live state, prove the alarm on a stored snapshot pair, return the proof argument. */
-async function proveAlarm(pool: string, asset: string, ledger: number) {
-  const before = await read(A.memory, "latest", [h.addr(pool)]).catch(() => null);
-  if (before?.ledger) recordSnap(pool, Number(before.ledger));
-  await poke(pool, ledger, true);
-  const after = await read(A.memory, "latest", [h.addr(pool)]).catch(() => null);
-  if (!after?.ledger) return null;
-  const to = Number(after.ledger);
-  // If another watcher poked on the exact same ledger, fall back to the previously seen stored snapshot.
-  let from = before?.ledger && Number(before.ledger) < to ? Number(before.ledger) : prevSnapLedger[pool];
-  if (!from || from >= to) return null;
-  const f: bigint[] = await read(A.memory, "pair", [h.addr(pool), h.addr(asset), h.u32(from), h.u32(to)]).catch(() => null);
-  if (!f) return null;
-  const r = await zk(["prove", `${MODEL_DIR}/model.json`, MODEL_DIR, f.map(String).join(",")]);
-  if (!r.ok) return null; // the stored pair doesn't alarm (the live one moved on)
-  const p = JSON.parse(r.out).proof;
-  const model = await currentModel();
-  return h.struct({
-    features: i64s(f),
-    from: h.u32(from),
-    model: bytes(model),
-    proof: h.struct({ a: bytes(p.a), b: bytes(p.b), c: bytes(p.c) }),
-    to: h.u32(to),
-  });
+/** Prove the alarm on stored snapshots (storing the live state first if needed); the proof argument, or null. */
+async function proveAlarm(model: string, pool: string, asset: string, ledger: number) {
+  const dir = models.get(model);
+  if (!dir) return null;
+  let hit = await storedAlarm(model, pool, asset);
+  if (!hit) {
+    await poke(pool, ledger, true);
+    hit = await storedAlarm(model, pool, asset);
+  }
+  if (!hit) return null; // the alarm passed before it could be stored
+  const r = await zk(["prove", `${dir}/model.json`, dir, hit.f.map(String).join(",")]);
+  if (!r.ok) throw new Error(`the prover failed on an alarm: ${r.out}`);
+  return alarmVal(model, hit.from, hit.to, hit.f, r.out);
 }
 
 /** Every vault, from the current factory and the older ones (their vaults keep the old code). */
@@ -249,10 +270,15 @@ async function reviewPools() {
   if (!reviewer) return;
   mkdirSync(REVIEWS_DIR, { recursive: true });
   for (const pool of A.pools) {
+    if (!lastReview[pool]) {
+      // after a restart, pick up the last signed verdict so an unchanged one isn't signed again
+      const [old, now] = await Promise.all([read(A.review, "latest", [h.addr(pool)]).catch(() => null), withRpc(async (n) => (await h.server(n).getLatestLedger()).sequence).catch(() => 0)]);
+      if (old && now) lastReview[pool] = { at: 0, verdict: Number(old.verdict), signed: Date.now() - (now - Number(old.ledger)) * 5_000, pendingRetry: false };
+    }
     const prev = lastReview[pool];
     const wait = prev?.pendingRetry ? RETRY_MS : REVIEW_EVERY_MS;
     if (Date.now() < (prev?.at ?? 0) + wait) continue;
-    const facts = await poolFacts(pool).catch(() => null);
+    const facts = await poolFacts(pool).catch((e) => (log("review skipped, couldn't read the pool:", e?.message ?? e), null));
     if (!facts) continue;
     const v = await review(facts);
     if (!v) {
@@ -260,7 +286,11 @@ async function reviewPools() {
       continue;
     }
     const digest = factsHash(facts);
-    writeFileSync(path.join(REVIEWS_DIR, `${digest.toString("hex")}.json`), JSON.stringify({ facts, verdict: v, model: REVIEW_MODEL }, null, 2));
+    try {
+      writeFileSync(path.join(REVIEWS_DIR, `${digest.toString("hex")}.json`), JSON.stringify({ facts, verdict: v, model: REVIEW_MODEL }, null, 2));
+    } catch (e: any) {
+      log("couldn't save the review's facts:", e?.message ?? e); // the verdict still counts
+    }
     const due = !prev || prev.verdict !== v.verdict || prev.pendingRetry || Date.now() >= prev.signed + DAY_MS;
     if (!due) {
       lastReview[pool] = { ...prev, at: Date.now(), pendingRetry: false };
@@ -278,6 +308,14 @@ async function reviewPools() {
       lastReview[pool] = { at: Date.now(), verdict: prev?.verdict ?? -1, signed: prev?.signed ?? 0, pendingRetry: true };
     }
   }
+}
+
+/** Reviews wait on the Claude API, so they run beside the rounds: a slow answer must not delay a vault check. */
+let reviewing: Promise<void> | null = null;
+function startReviews() {
+  reviewing ??= reviewPools()
+    .catch((e) => log("review failed:", e?.message ?? e))
+    .finally(() => (reviewing = null));
 }
 
 let nextOracleAt = 0;
@@ -327,17 +365,19 @@ let nextWatchersAt = 0;
 const SCALAR_12 = 1_000_000_000_000n;
 async function shieldRound() {
   if (!A.shield) return;
-  const n = Number(await read(A.shield, "count", []).catch(() => 0));
-  const guards: [string, number][] = n ? await read(A.shield, "guards", [h.u32(0), h.u32(n)]).catch(() => []) : [];
+  const n = await checkedRead("the shield list", A.shield, "count");
+  const guards: [string, number][] | undefined = n ? await checkedRead("the shield list", A.shield, "guards", [h.u32(0), h.u32(Number(n))]) : n === undefined ? undefined : [];
+  if (!guards) return;
   if (guards.length !== view.shields) log(`shield: ${guards.length} smart wallet${guards.length === 1 ? "" : "s"} guarded`);
   view.shields = guards.length;
   for (const [wallet, rule] of guards) {
     const who = `wallet ${wallet.slice(0, 6)}`;
-    const g = await read(A.shield, "guard", [h.addr(wallet), h.u32(rule)]).catch(() => null);
+    const g = await checkedRead(`${who}'s shield`, A.shield, "guard", [h.addr(wallet), h.u32(rule)]);
     if (!g) continue; // removed by its owner
     const { pool, asset } = g.params;
     const [res, pos] = await Promise.all([read(pool, "get_reserve", [h.addr(asset)]).catch(() => null), read(pool, "get_positions", [h.addr(wallet)]).catch(() => null)]);
     if (!res || !pos) {
+      roundUnexpectedErrors++;
       log(`${who}: couldn't read its pool position`);
       continue;
     }
@@ -355,7 +395,7 @@ async function shieldRound() {
       }
     }
     if (!reqs.length) continue; // nothing in the pool, or no cash to take yet
-    const warning = await read(A.shield, "warning", [h.addr(wallet), h.u32(rule)]).catch(() => null);
+    const warning = await checkedRead(`${who}'s warning sign`, A.shield, "warning", [h.addr(wallet), h.u32(rule)]);
     if (warning === null || warning === undefined) continue;
     if (!(await trySend(`${who} arm shield (sign ${warning})`, A.shield, "arm", [h.addr(wallet), h.u32(rule)]))) continue;
     try {
@@ -390,6 +430,7 @@ async function refreshView(ledger: number) {
 log(`autopilot watcher (${isMainnet ? "mainnet" : "testnet"}) ${me}`);
 log(`rpc: ${rpcs.join(", ")}`);
 log(`tier 0 (public rules): on · tier 1 (proven model): ${tier1 ? "on" : "off (no model files)"} · tier 2 (LLM review, ${REVIEW_MODEL}): ${reviewer ? "on" : "off (not signed in, or no reviewer key)"}`);
+view.tiers = `public rules · AI alarm ${tier1 ? [...models.keys()].map((m) => m.slice(0, 8)).join(", ") : "off"} · AI review ${reviewer ? "on" : "off"}`;
 let round = 0;
 for (;; round++) {
   roundUnexpectedErrors = 0;
@@ -399,27 +440,29 @@ for (;; round++) {
     rpcOk = true;
     await oracleUpkeep();
     const alarmCache = new Map<string, boolean>();
-    const checkAlarm = async (pool: string, asset: string) => {
-      const k = `${pool}:${asset}`;
+    const live = await currentModel();
+    const checkAlarm = async (model: string, pool: string, asset: string) => {
+      const k = `${model}:${pool}:${asset}`;
       if (!alarmCache.has(k)) {
-        const hit = await liveAlarm(pool, asset);
+        // a failed check must not stop the other vaults' checks, nor pass as "all quiet"
+        const hit = await liveAlarm(model, pool, asset).catch((e) => (roundUnexpectedErrors++, log(`AI check failed on ${A.pool_names?.[pool] ?? pool}:`, e?.message ?? e), false));
         alarmCache.set(k, hit);
         if (hit) log(`model alarm on ${A.pool_names?.[pool] ?? pool} (${asset.slice(0, 6)})`);
       }
       return alarmCache.get(k)!;
     };
     for (const pool of watched()) {
-      await checkAlarm(pool, A.tokens.XLM);
+      await checkAlarm(live, pool, A.tokens.XLM);
       await poke(pool, ledger);
     }
     const proofs = new Map<string, xdr.ScVal | null>();
     // read every vault (10 at a time), then act: exits before moves
     const ids = rotate(await vaults(), me);
-    const plans: { id: string; v: VaultView; asset: string; act: Action }[] = [];
+    const plans: { id: string; v: VaultView; asset: string; model: string; act: Action }[] = [];
     for (let k = 0; k < ids.length; k += 10) {
       await Promise.all(
         ids.slice(k, k + 10).map(async (id) => {
-          const info = await read(id, "info", []).catch(() => null);
+          const info = await checkedRead(`vault ${id.slice(0, 6)}`, id, "info");
           if (!info) return;
           const v: VaultView = {
             id,
@@ -432,8 +475,13 @@ for (;; round++) {
           };
           if (v.phase === "Idle") return; // empty vault: nothing to protect
           const active = v.phase === "Active" && v.pool;
-          const warning = active ? await read(id, "warning", []).catch(() => null) : null;
-          const modelHit = active && v.aiExit ? await checkAlarm(v.pool!, info.asset) : false;
+          const warning = active ? await checkedRead(`vault ${id.slice(0, 6)}'s warning sign`, id, "warning") : null;
+          const model = modelFor(info.rules.model_pin, live);
+          if (tier1 && active && v.aiExit && !models.has(model) && !missingModel.has(id)) {
+            missingModel.add(id);
+            log(`vault ${id.slice(0, 6)} uses AI model ${model.slice(0, 8)}, which this watcher doesn't have: public rules only`);
+          }
+          const modelHit = active && v.aiExit ? await checkAlarm(model, v.pool!, info.asset) : false;
           const quotes: Record<string, number> = {};
           if (active && round % MOVE_CHECK_EVERY === 0)
             for (const to of v.pools)
@@ -442,25 +490,25 @@ for (;; round++) {
                 if (q !== null && q !== undefined) quotes[to] = Number(q);
               }
           const act = decide(v, { ledger, warning: warning ?? null, modelAlarm: modelHit, quotes }, Number(info.rules.min_gain_bps));
-          plans.push({ id, v, asset: info.asset, act });
+          plans.push({ id, v, asset: info.asset, model, act });
         }),
       );
     }
     view.vaults = ids.length;
     view.withMoney = plans.length;
     plans.sort((a, b) => urgency(a.act) - urgency(b.act));
-    for (const { id, v, asset, act } of plans) {
+    for (const { id, v, asset, model, act } of plans) {
       const who = `vault ${id.slice(0, 6)}`;
       if (act.kind === "exit") await trySend(`${who} exit (${act.reason})`, id, "exit", [h.addr(me), xdr.ScVal.scvVoid()]);
       else if (act.kind === "prove-and-exit") {
-        const pk = `${v.pool!}:${asset}`;
-        if (!proofs.has(pk)) proofs.set(pk, await proveAlarm(v.pool!, asset, ledger));
+        const pk = `${model}:${v.pool!}:${asset}`;
+        if (!proofs.has(pk)) proofs.set(pk, await proveAlarm(model, v.pool!, asset, ledger).catch((e) => (roundUnexpectedErrors++, log("proof failed:", e?.message ?? e), null)));
         const p = proofs.get(pk);
         if (p) await trySend(`${who} exit (model alarm, proven)`, id, "exit", [h.addr(me), p]);
       } else if (act.kind === "rebalance") await trySend(`${who} move to ${A.pool_names?.[act.to] ?? act.to} (+${act.gainBps} bps/yr)`, id, "rebalance", [h.addr(me), h.addr(act.to)]);
     }
     await shieldRound();
-    if (round % 12 === 0) await reviewPools();
+    if (round % 12 === 0) startReviews();
     if (round % 6 === 0) await refreshView(ledger).catch(() => {});
   } catch (e: any) {
     roundUnexpectedErrors++;

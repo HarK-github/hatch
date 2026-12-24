@@ -18,7 +18,7 @@ setInterval(() => {
     /* keep the last good state */
   }
   const body = s
-    ? screen({ ...s, live: s.live && Date.now() - s.at < 30_000 }, frame++)
+    ? screen({ ...s, live: s.live && Date.now() - s.at < 120_000 }, frame++)
     : `No watcher state at ${FILE} yet. Is the watcher running? (it writes one every ~5 s)`;
   process.stdout.write("\x1b[H\x1b[2J" + body);
 }, 200);

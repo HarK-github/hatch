@@ -13,18 +13,20 @@ export type WatchState = {
   withMoney: number | null;
   /** smart wallets guarded by hatch_shield */
   shields?: number;
+  /** which checks this watcher runs, e.g. "public rules · AI alarm 4c20a443 · AI review on" */
+  tiers?: string;
   pools: PoolLine[];
   recent: string[]; // newest last
 };
 
 const EYES = ["o  o", "o  o", "o o ", "o o ", "o  o", " o o", " o o", "o  o", "-  -"];
 const WAVES = ["    ", ")   ", "))  ", ")))", ")) ", ")   "];
-const STATUS = ["open", "open", "on ice", "on ice", "frozen", "frozen", "setting up"];
+export const STATUS = ["open", "open", "on ice", "on ice", "frozen", "frozen", "setting up"];
 const SPIN = "◐◓◑◒";
 
-const ago = (s: number | null) => (s == null ? "never" : s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
-const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
-const pad = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s + " ".repeat(n - s.length));
+export const ago = (s: number | null) => (s == null ? "never" : s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
+export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
+export const pad = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s + " ".repeat(n - s.length));
 
 /** One frame. `t` counts frames (the terminal draws ~5 a second). */
 export function screen(s: WatchState, t: number, color = true): string {
@@ -47,7 +49,7 @@ export function screen(s: WatchState, t: number, color = true): string {
     `${c(1, s.watchers == null ? "…" : String(s.watchers))} watcher${s.watchers === 1 ? "" : "s"} seen in the last 6 h`,
     `${c(1, String(s.vaults))} vault${s.vaults === 1 ? "" : "s"}${s.withMoney == null ? "" : ` ${dim("·")} ${s.withMoney} with money to protect`}${s.shields ? ` ${dim("·")} ${s.shields} shielded wallet${s.shields === 1 ? "" : "s"}` : ""}`,
     dim("each vault checks every request itself"),
-    "",
+    dim(s.tiers ? `checks: ${s.tiers}` : ""),
   ];
   const out = art.map((a, i) => `${c(36, a)}${i === 1 ? c(36, wave) : "    "}${panel[i]}`);
   out.push("", dim(`  ${pad("POOL", 30)}${pad("STATUS", 12)}LAST RECORD`));

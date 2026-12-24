@@ -19,15 +19,15 @@ Sign once. Autopilot keeps your XLM or USDC in the best-paying Blend lending poo
   |---|---|---|
   | 0 · Public rules | Anyone; the vault checks | Exits on a frozen pool, a price jump, a share-value drop, a code change, or (USDC) a price 2% off $1 |
   | 1 · Proven AI model | A watcher with the private model | Exits only, with a Groth16 proof that the published model alarmed on recorded history |
-  | 2 · AI review (Claude) | One reviewer key, verdicts signed on-chain | **No.** It can only stop moves *into* a pool |
+  | 2 · AI review | One reviewer key, verdicts signed on-chain | **No.** It can only stop moves *into* a pool |
   | 3 · You | Your wallet | Withdraw everything, any time, in one signature |
 
 **Proof it works**
 - **YieldBlox replay** (real mainnet state, real Blend Wasm, block by block): public rules got a depositor out **4 ledgers before the attacker's first borrow**; the AI model alone fired 37 ledgers late and still got **100%** back.
-- **AI model on held-out data:** **0 false alarms in 11,995** real Blend mainnet moments; **93%** (5,593 of 6,003) of held-out test attacks caught ([model-report.json](backtest/model-report.json)).
+- **AI model on held-out data:** **0 false alarms in 11,995** real Blend mainnet moments; **93%** (5,593 of 6,003) of held-out **simulated** attacks caught ([model-report.json](backtest/model-report.json)).
 - **Proof check on-chain:** 45M of the 400M instructions a transaction may use (83M on YieldBlox's real state).
-- **Live fire drills:** staged crashes on a drill-only testnet pool, caught by running watchers in 2 to 4 blocks for vaults, and in 6 blocks (~30 s) for a shielded smart wallet, 50 of 50 XLM back ([drills.testnet.json](drills.testnet.json)).
-- **43 Rust tests** against the real Blend V2 Wasm, and **14 JS tests** for the watcher.
+- **Live fire drills:** staged crashes on a drill-only testnet pool, caught by running watchers in 1 to 4 blocks for vaults, and in 6 blocks (~30 s) for a shielded smart wallet, 50 of 50 XLM back. A copy of the YieldBlox attack, with the public price limit set out of reach, was caught by **the AI alarm alone, with its proof checked on-chain**, in 8 blocks ([drills.testnet.json](drills.testnet.json)).
+- **44 Rust tests** against the real Blend V2 Wasm, and **29 JS tests** for the watchers and the terminal app.
 
 ## How it works
 
@@ -40,7 +40,7 @@ Sign once. Autopilot keeps your XLM or USDC in the best-paying Blend lending poo
 | `hatch_factory` | Deploys one vault per (owner, coin) and lists them for watchers. |
 | `hatch_vault` | Your rules and your pool position: `deposit`, `withdraw`, `rebalance`, `exit`, `exit_now`, `quote`, `warning`. A move pays the watcher 0.1 of your coin; a whole exit at most one tip, none for an AI-alarm exit. |
 | `hatch_memory` | Contracts can't read the past, so anyone may store a pool snapshot here (once per ledger). Vaults only trust stored numbers. |
-| `hatch_zk` | Checks Groth16 proofs on Stellar's BN254 host functions. The verifying key *is* the model commitment; a new model waits out a public delay. |
+| `hatch_zk` | Checks Groth16 proofs on Stellar's BN254 host functions. The verifying key *is* the model commitment; a new model waits out a public delay, and a vault uses it only after its owner signs. |
 | `hatch_review` | The AI reviewer's signed verdict per pool, with a sha256 of the facts it read. |
 | `hatch_shield` | An OpenZeppelin smart-account policy: guards money a smart wallet already has in a Blend pool (below). |
 
@@ -71,7 +71,7 @@ On Feb 22, 2026 an attacker pushed a fake USTRY price into a Blend pool and borr
 
 **The honest part:** the model was trained without YieldBlox and still misses the fake price itself (97% of its alarm bar), firing on the drain instead. We report that rather than tune on the test case; that's why the public rules come first.
 
-**Fire drills.** Storm is a testnet pool only for drills, with its own price feed. `npm run drill -- price|freeze` (a vault) and `npm run shield-drill` (a shielded smart wallet) crash Storm for real, then only watch: a running watcher must notice and get the money out, and the contract checks the reason. Results go to [drills.testnet.json](drills.testnet.json) and the site.
+**Fire drills.** Storm is a testnet pool only for drills, with its own price feed. `npm run drill -- price|freeze|ai` (a vault; `ai` copies the YieldBlox attack and leaves only the AI alarm to catch it) and `npm run shield-drill` (a shielded smart wallet) crash Storm for real, then only watch: a running watcher must notice and get the money out, and the contract checks the reason. Results go to [drills.testnet.json](drills.testnet.json) and the site.
 
 ## Key decisions
 1. **One vault per user, not a shared pool.** No pooled accounting to exploit, no manager, and one user's rules can't touch another's money.
@@ -87,6 +87,8 @@ On Feb 22, 2026 an attacker pushed a fake USTRY price into a Blend pool and borr
 2. **Set up:** pick XLM or USDC, your pools and rules (defaults are sensible), and sign twice.
 3. **Run a watcher:** the **Watchers** tab builds a `compose.yml` for the public image; your key stays in `.env` or your shell.
 
+**Prefer a terminal?** `npm run tui` shows live pools, watchers and the track record. Add `-- G...` to see that wallet's vault, or `-- --key my-key` (a Stellar CLI key) to deposit and withdraw too. New vaults are set up in the web app.
+
 ## Run everything
 Needs Rust (GNU toolchain on Windows), the Stellar CLI and Node 22+.
 ```
@@ -97,7 +99,7 @@ npm run app                      # http://localhost:5180
 HATCH_BOT_KEY=my-watcher npm run autopilot
 npm run deploy:autopilot         # your own copy on testnet (resumable)
 ```
-Watcher settings: `HATCH_BOT_KEY`/`HATCH_BOT_SECRET` (its account), `HATCH_MODEL_DIR` (tier 1, private model files), `HATCH_REVIEWER_KEY` + Claude credentials (tier 2: `ant auth login`, or set `ANTHROPIC_API_KEY`), `HATCH_ORACLE_KEY` (testnet price-feed upkeep), `HATCH_RPC`. Secrets come from the shell or a secret store, never from files in the repo.
+Watcher settings: `HATCH_BOT_KEY`/`HATCH_BOT_SECRET` (its account), `HATCH_MODEL_DIR` (tier 1, private model files; older models go in subfolders, for vaults whose owners haven't switched), `HATCH_REVIEWER_KEY` + an AI key (tier 2: `ANTHROPIC_API_KEY`, or `ant auth login` and `HATCH_REVIEW=1`; for another Anthropic-compatible API, also `ANTHROPIC_BASE_URL` and `HATCH_REVIEW_MODEL`), `HATCH_ORACLE_KEY` (testnet price-feed upkeep), `HATCH_RPC`. Secrets come from the shell or a secret store, never from files in the repo.
 
 ## Testnet deployment
 | Contract | Address |

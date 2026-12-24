@@ -246,7 +246,7 @@ const shield = await deploy("shield", A.wasm.hatch_shield, [h.addr(memory)]);
 // the model: only its verifying key goes on-chain (and in zk/models/); the trees stay private
 const vkFile = readFileSync(new URL("../zk/secret/vk.json", import.meta.url), "utf8");
 const vk = JSON.parse(vkFile);
-await step("propose model", () =>
+await step(`propose model ${vk.model_hash.slice(0, 8)}`, () =>
   call(admin, zk, "propose", [
     h.struct({
       alpha: xdr.ScVal.scvBytes(Buffer.from(vk.alpha, "hex")),
@@ -259,7 +259,7 @@ await step("propose model", () =>
 );
 A.model = vk.model_hash;
 save();
-await step("activate model", async () => {
+await step(`activate model ${vk.model_hash.slice(0, 8)}`, async () => {
   for (;;) {
     try {
       return await call(admin, zk, "activate", []);
@@ -274,6 +274,7 @@ await step("activate model", async () => {
 A.pools = [A.pool_harbor, A.pool_meadow, dep.blend_pool];
 A.pool_names = { [A.pool_harbor]: "Harbor (Hatch test pool)", [A.pool_meadow]: "Meadow (Hatch test pool)", [dep.blend_pool]: "Blend TestnetV2 (Blend's own)", [A.pool_storm]: "Storm (fire drills only)" };
 A.drill = { pool: A.pool_storm, oracle: stormOracle }; // not in A.pools: nobody picks Storm, it exists to be crashed
+A.usdc_issuer = admin.publicKey(); // the site's test USDC trade needs it
 A.tokens = { XLM, HUSDC: USDC, HBLND: BLND };
 A.reader = admin.publicKey(); // the app simulates public reads from this funded account
 A.deployed_ledger ??= (await srv.getLatestLedger()).sequence; // the first deploy: events before it aren't Hatch's

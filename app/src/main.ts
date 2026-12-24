@@ -53,8 +53,7 @@ function switchNetwork(target: "testnet" | "mainnet") {
 }
 // shortcut: set VITE_REPO_URL at build time; repo links stay hidden while it's empty
 const REPO_URL: string = (import.meta.env.VITE_REPO_URL ?? "").replace(/\/$/, "");
-const LEDGERS_PER_YEAR = 6_307_200;
-const LEDGERS_PER_HOUR = 720;
+const { LEDGERS_PER_YEAR, LEDGERS_PER_HOUR } = h;
 const POOL_NAMES: Record<string, string> = A.pool_names ?? {};
 // Blend's own testnet pool lends Blend's test USDC, not Hatch's: USDC vaults use Harbor and Meadow
 const POOLS: string[] = COIN === "USDC" ? [A.pool_harbor, A.pool_meadow] : (A.pools ?? []);
@@ -65,16 +64,7 @@ const POOL_ABOUT: Record<string, string> = isMainnet
       [A.pool_meadow]: "A Blend pool Hatch runs on testnet. Busier, so it pays more.",
       [dep.blend_pool]: "Blend's own public testnet pool.",
     };
-const REASONS: Record<number, string> = {
-  1: "the pool was frozen by its admin or by Blend's safety system",
-  2: "a price in the pool jumped by your limit or more between two checks",
-  3: "the value of each share in the pool went down (a loss was written off)",
-  4: "the pool's code was changed after you went in",
-  5: "the AI watcher saw an attack pattern and proved it on-chain",
-  6: "finishing an exit that started earlier",
-  7: "you asked to take everything out",
-  8: "the pool priced your dollar coin 2% or more away from $1",
-};
+const REASONS = h.EXIT_REASONS;
 const VERDICTS = ["Fine", "Watch", "Stop moves in", "Warn users"];
 const VERDICT_PILL = ["green", "indigo", "amber", "red"];
 
@@ -86,7 +76,7 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "
 const num = (n: number, dp = 2) => n.toLocaleString("en-US", { maximumFractionDigits: dp });
 const signed = (n: number, dp = 1) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${num(Math.abs(n), dp)}`;
 const commas = (s: string) => s.replace(/\d{4,}(\.\d+)?/g, (m) => num(Number(m), 2));
-const xlm = (stroops: bigint | number) => `${num(Number(stroops) / 1e7, 2)} ${COIN}`;
+const xlm = (stroops: bigint | number, coin: string = COIN) => `${num(Number(stroops) / 1e7, 2)} ${coin}`;
 const pct = (bps: number, dp = 2) => `${num(bps / 100, dp)}%`;
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const contractLink = (id: string, label?: string) => `<a href="${EXPLORER}/contract/${id}" target="_blank" rel="noreferrer" class="mono" title="${id}">${esc(label ?? short(id))}</a>`;
@@ -101,10 +91,16 @@ const read = (c: string, m: string, args: xdr.ScVal[] = []) => h.read(net, READE
 const safe = async <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 async function findVault(who: string): Promise<string | null> {
   for (const f of FACTORIES) {
-    const v = await safe(read(f, "vault_of", [h.addr(who), h.addr(ASSET)]));
+    const v = await read(f, "vault_of", [h.addr(who), h.addr(ASSET)]); // a failed read must not look like "no vault"
     if (v) return v;
   }
   return null;
+}
+let vaultKnown = false; // false: the lookup failed or hasn't run
+async function lookUpVault() {
+  vaultKnown = false;
+  vaultId = isDeployed ? await findVault(me) : null;
+  vaultKnown = true;
 }
 const query = (k: string) => new URLSearchParams(location.hash.split("?")[1] ?? "").get(k);
 const go = (hash: string) => (location.hash === hash ? route() : void (location.hash = hash));
@@ -182,7 +178,7 @@ async function connect() {
 
 async function onConnected(address: string) {
   me = address;
-  vaultId = isDeployed ? await findVault(me) : null;
+  await lookUpVault().catch(() => {}); // the dashboard asks again
   go("#/dashboard");
 }
 
@@ -197,6 +193,8 @@ const walletBalance = () => cached(`bal:${me}:${COIN}`, 20_000, () => safe(read(
 const forgetWallet = () => {
   delete cache[`bal:${me}:${COIN}`];
   delete cache[`events:${vaultId}`];
+  delete cache[`rawevents:${vaultId}`];
+  delete cache.ledger;
 };
 
 function renderNav(r: string) {
@@ -312,18 +310,7 @@ async function cached<T>(key: string, ms: number, f: () => Promise<T>): Promise<
   return v;
 }
 
-/** Value-per-share growth over the longest window the memory contract has, as a yearly rate. */
-async function earned(pool: string): Promise<{ bps: number | null; hours: number }> {
-  for (const hours of [72, 24, 6, 2, 1]) {
-    const g = await safe(read(A.memory, "growth", [h.addr(pool), h.addr(ASSET), h.u32(hours * LEDGERS_PER_HOUR)]));
-    if (g) {
-      const start = Number(g.b_rate_start);
-      const span = g.to_ledger - g.from_ledger;
-      if (start > 0 && span > 0) return { bps: ((Number(g.b_rate_end) - start) / start) * 10_000 * (LEDGERS_PER_YEAR / span), hours: span / LEDGERS_PER_HOUR };
-    }
-  }
-  return { bps: null, hours: 0 };
-}
+const earned = (pool: string) => h.earnedRate(net, READER, A.memory, pool, ASSET);
 
 function poolData(id: string): Promise<PoolView> {
   return cached(`pool:${id}`, 30_000, async () => {
@@ -369,7 +356,8 @@ type WatcherStatus = {
   vaultCount: number;
   vaultIds: string[];
   modelHash: string | null;
-  modelMatchesConfig: boolean;
+  /** proposed, but still waiting out the public delay */
+  pendingModel: { hash: string; liveAt: number } | null;
   reviewedCount: number;
 };
 
@@ -387,7 +375,7 @@ const allVaultIds = () =>
   cached("vaults:all", 30_000, async () => {
     const out: string[] = [];
     for (const f of FACTORIES)
-      for (let start = 0; start < 200; start += 50) {
+      for (let start = 0; ; start += 50) {
         const page: string[] = (await safe(read(f, "vaults", [h.u32(start), h.u32(50)]))) ?? [];
         out.push(...page);
         if (page.length < 50) break;
@@ -397,10 +385,11 @@ const allVaultIds = () =>
 
 const watcherStatus = (): Promise<WatcherStatus> =>
   cached("watcher:status", 20_000, async () => {
-    const [latest, vaultIds, zkCur, snaps, revs] = await Promise.all([
+    const [latest, vaultIds, zkCur, pending, snaps, revs] = await Promise.all([
       safe(nowLedger()),
       allVaultIds(),
       safe(read(A.zk, "current", [])),
+      safe(read(A.zk, "pending", [])),
       Promise.all(POOLS.map((id) => safe(read(A.memory, "latest", [h.addr(id)])))),
       Promise.all(POOLS.map((id) => safe(read(A.review, "latest", [h.addr(id)])))),
     ]);
@@ -421,7 +410,7 @@ const watcherStatus = (): Promise<WatcherStatus> =>
       vaultCount: vaultIds.length,
       vaultIds,
       modelHash,
-      modelMatchesConfig: !!modelHash && modelHash === A.model,
+      pendingModel: pending ? { hash: Buffer.from(pending.hash).toString("hex"), liveAt: Number(pending.live_at) } : null,
       reviewedCount: revs.filter(Boolean).length,
     };
   });
@@ -431,15 +420,19 @@ const watcherStateLabel = (s: WatcherStatus["state"]) =>
 const watcherStatePill = (s: WatcherStatus["state"]) =>
   s === "live" ? "green" : s === "quiet" ? "amber" : "red";
 
+/** Moves and exits watchers made, in the coin of each vault. Reason 7 is the owner taking money out. */
 const recentWatcherWork = (vaultIds: string[]) =>
   cached(`watcher:work:${vaultIds.length}`, 30_000, async () => {
-    const sample = vaultIds.slice(0, 12);
-    const lists = await Promise.all(sample.map((id) => safe(vaultEvents(id)).then((evs) => (evs ?? []).map((e) => ({ ...e, vault: id })))));
-    return lists
-      .flat()
-      .filter((e) => e.kind === "moved" || e.kind === "exited")
+    const latest = await nowLedger();
+    const topics = [[h.sym("hatch").toXDR("base64"), "**"]];
+    const evs = await h.eventsSince(net, Math.max(A.deployed_ledger ?? 1, latest - 110_000), [{ type: "contract", topics }]);
+    const work = evs
+      .map((e) => ({ vault: String(e.contractId), kind: String(scValToNative(e.topic[1])), ledger: e.ledger, tx: e.txHash, d: scValToNative(e.value) }))
+      .filter((e) => vaultIds.includes(e.vault))
+      .filter((e) => e.kind === "moved" || (e.kind === "exited" && Number(e.d.reason) !== 7))
       .sort((a, b) => b.ledger - a.ledger)
       .slice(0, 5);
+    return Promise.all(work.map(async (e) => ({ ...e, coin: (await cached(`asset:${e.vault}`, 3_600_000, () => read(e.vault, "info"))).asset === USDC ? "USDC" : "XLM" })));
   });
 
 const reviewFlags = () =>
@@ -561,12 +554,12 @@ function rateChart(pool: string, pts: { l: number; bps: number }[], now: number,
   </div>`;
 }
 
-function buildMarkers(pool: string, work: (VEvent & { vault: string })[], flags: { pool: string; ledger: number; verdict: number; note: string }[]): ChartMarker[] {
+function buildMarkers(pool: string, work: WatcherWork[], flags: { pool: string; ledger: number; verdict: number; note: string }[]): ChartMarker[] {
   const out: ChartMarker[] = [];
   for (const e of work) {
     if (e.kind === "moved" && (e.d.to === pool || e.d.from === pool)) {
       const dir = e.d.to === pool ? "Moved in" : "Moved out";
-      out.push({ ledger: e.ledger, kind: "move", text: `${dir} (${xlm(e.d.amount)}) · +${pct(Number(e.d.gain_bps))} a year · block ${e.ledger.toLocaleString("en-US")}` });
+      out.push({ ledger: e.ledger, kind: "move", text: `${dir} (${xlm(e.d.amount, e.coin)}) · +${pct(Number(e.d.gain_bps))} a year · block ${e.ledger.toLocaleString("en-US")}` });
     } else if (e.kind === "exited" && e.d.pool === pool) {
       out.push({ ledger: e.ledger, kind: "exit", text: `Bot exit (${REASONS[e.d.reason] ?? "rule fired"}) · block ${e.ledger.toLocaleString("en-US")}` });
     }
@@ -627,7 +620,7 @@ function warningSigns(p: PoolView) {
   const signs: string[] = [];
   if (!p.blendCode) signs.push("code isn't Blend's audited pool code");
   if (p.status !== null && p.status > 1) signs.push(statusWords(p.status)[0].toLowerCase());
-  if (p.util > 9000) signs.push(`${pct(p.util, 0)} of its XLM is lent out, so withdrawals may wait`);
+  if (p.util > 9000) signs.push(`${pct(p.util, 0)} of its ${COIN} is lent out, so withdrawals may wait`);
   if (p.priceMoveBps !== null && p.priceMoveBps >= 2000) signs.push(`a price moved ${pct(p.priceMoveBps, 0)} since the last snapshot`);
   if (p.valueDrop) signs.push("share value went down");
   if (p.review && p.review.verdict >= 2) signs.push(`review says: ${VERDICTS[p.review.verdict].toLowerCase()}`);
@@ -653,7 +646,7 @@ function earnedCell(p: PoolView) {
 function reviewBadge(p: PoolView) {
   return p.review
     ? `<span class="pill ${VERDICT_PILL[p.review.verdict]}">${VERDICTS[p.review.verdict]}</span>`
-    : `<span class="pill" title="The AI reviewer is paused on ${NET_LOWER}">No signed review</span>`;
+    : `<span class="pill" title="The AI reviewer hasn't signed a verdict on this pool">No signed review</span>`;
 }
 
 function mainnetNotDeployedCard() {
@@ -692,7 +685,7 @@ function route() {
   else window.scrollTo(0, 0);
   const y = scrollY;
   done
-    .then(() => sec === "reviews" && scrollY === y && toSection(sec)) // pools above it may have grown while loading
+    .then(() => sec && scrollY === y && toSection(sec)) // pools above it may have grown while loading
     .catch((e) => {
       console.warn(e);
       main().innerHTML = `<div class="card stack"><p>We couldn't read the chain just now. The ${NET_LOWER} RPC may be busy.</p><div class="row"><button id="retry">Try again</button></div></div>`;
@@ -745,7 +738,7 @@ function home() {
       <div class="hero-copy">
         <div class="row" style="gap:8px"><span class="pill">On Stellar · Lending pools</span><span id="hero-watcher"></span></div>
         <h1 style="margin-top:18px">Your savings, always in <br />the best safe pool.</h1>
-        <p class="sub">Put XLM in your own vault. Watchers keep it in the best-paying pool on your list, and pull it back to your wallet if a pool looks unsafe.</p>
+        <p class="sub">Put XLM${USDC ? " or USDC" : ""} in your own vault. Watchers keep it in the best-paying pool on your list, and pull it back to your wallet if a pool looks unsafe.</p>
         <ol class="steps-row" aria-label="How it works">
           <li><span class="num">1</span>Pick pools</li><li><span class="num">2</span>Set rules</li><li><span class="num">3</span>Watchers do the rest</li>
         </ol>
@@ -768,7 +761,13 @@ function home() {
     </div>`;
   record($("#rec-body"));
   if (isDeployed) wireWatcherBlock();
-  safe(watcherStatus()).then((ws) => ws && heroPill(ws));
+  if (isDeployed)
+    safe(watcherStatus()).then((ws) => {
+      if (!ws) return;
+      heroPill(ws);
+      const el = document.getElementById("trust-model");
+      if (el && ws.modelHash) el.innerHTML = ` The live model's fingerprint: ${contractLink(A.zk, ws.modelHash)}.${pendingWords(ws)}`;
+    });
   const failed = (el: HTMLElement) => () => (el.innerHTML = `<p class="small">We couldn't read this from the chain just now. The ${NET_LOWER} RPC may be busy. <a href="#/home">Reload</a></p>`);
   // the AI reviewer isn't running yet: show its section only once a signed review exists
   const rev = allPools()
@@ -839,8 +838,8 @@ async function watcherView(): Promise<WatchState> {
     .reverse()
     .map((e) =>
       e.kind === "moved"
-        ? `block ${e.ledger} move ${xlmPlain(e.d.amount)} → ${poolName(e.d.to)} by ${short(e.d.keeper)}`
-        : `block ${e.ledger} exit ${xlmPlain(e.d.amount)} from ${poolName(e.d.pool)} by ${short(e.d.keeper)}`,
+        ? `block ${e.ledger} move ${xlm(e.d.amount, e.coin)} → ${poolName(e.d.to)} by ${short(e.d.keeper)}`
+        : `block ${e.ledger} exit ${xlm(e.d.amount, e.coin)} from ${poolName(e.d.pool)} by ${short(e.d.keeper)}`,
     );
   return { net: NET_LOWER, me: "", round: now, live: pools.some((p) => p.recordedAgo != null && p.recordedAgo < 600), watchers: seen ? seen.size : null, vaults: ids.length, withMoney: null, pools, recent };
 }
@@ -1048,14 +1047,15 @@ function howHtml() {
     <dl class="kv small">
       <dt>Your rules</dt><dd class="muted">If a pool freezes, a price jumps past your limit, share value drops, or the pool's code changes, any watcher can get you out, and your vault checks the reason itself.</dd>
       <dt>AI alarm</dt><dd class="muted">A model trained on real pool history looks for attack patterns. It can only get you out with a math proof that your vault checks.</dd>
-      <dt>You</dt><dd class="muted">Take everything back to your wallet at any time, in one signature.</dd>
+      <dt>You</dt><dd class="muted">Take some or all of it back to your wallet at any time, in one signature. If a pool is short of cash, you get what it has and the rest as cash comes back.</dd>
+      ${A.shield ? `<dt>Already in Blend?</dt><dd class="muted">If a smart wallet holds your deposit, the <a href="#/watchers">Hatch shield</a> guards it where it is, with no vault.</dd>` : ""}
     </dl>
-    <p class="small"><b>Can a watcher steal my XLM?</b> No. A watcher is like a night guard who can press the fire alarm but has no key. Your vault checks every request on-chain, and exits only ever pay your own wallet.</p>
+    <p class="small"><b>Can a watcher steal my money?</b> No. A watcher is like a night guard who can press the fire alarm but has no key. Your vault checks every request on-chain, and exits only ever pay your own wallet.</p>
     <p class="small muted">${ANTI_GRIEF}</p>`;
 }
 
 const ANTI_GRIEF =
-  "A watcher can't bounce your money between pools to farm fees: each move needs the other pool to have really paid 0.5% a year more over the last 2+ hours, then a 1-hour wait, and at most 3 moves a week. Each move costs 0.1 XLM, and a move only happens if it should earn that back twice within a month. A whole exit costs at most 0.1 XLM and never more than 1% of what it rescues.";
+  "A watcher can't bounce your money between pools to farm fees: each move needs the other pool to have really paid more, by the amount and for the time you set, then a 1-hour wait, and only as many moves a week as you allow. Each move costs 0.1 of your coin, and a move only happens if it should earn that back twice within a month. A whole exit costs at most 0.1 and never more than 1% of what it rescues.";
 
 function watcherSteps() {
   const key = isMainnet ? "stellar keys generate my-watcher" : "stellar keys generate my-watcher --network testnet --fund";
@@ -1079,10 +1079,10 @@ function trustHtml() {
   return `<dl class="kv small">
     <dt>Audits</dt><dd class="muted">Not audited. No outside firm has reviewed Hatch's contracts. The pools run Blend's own audited code. ${isMainnet ? "" : "Testnet only: use test XLM."}</dd>
     <dt>Your money</dt><dd class="muted">Only your wallet can withdraw or change your rules. Watchers can only make moves your rules allow, and exits pay only your wallet. Hatch's contracts have no upgrade function.</dd>
-    <dt>If watchers stop</dt><dd class="muted">The public rules still work and any watcher can trigger them, and you can always withdraw. AI exits pause until Hatch's watcher is back, because only it can make the proofs today.</dd>
+    <dt>If watchers stop</dt><dd class="muted">Contracts can't act on their own, so with no watcher running, nothing moves your money or gets you out until someone does. You can always withdraw yourself, and anyone can <a href="#/watchers">run a watcher</a> that triggers the public rules. AI exits also need Hatch's own watcher, because only it can make the proofs today.</dd>
     ${isMainnet ? "" : `<dt>Prices on testnet</dt><dd class="muted">Harbor and Meadow use Hatch's test price feed, which follows the real XLM price on Stellar's exchange, moving at most 5% an hour so an update never looks like an attack. Storm, the fire-drill pool, keeps a fixed price.</dd>`}
     <dt>Proof setup</dt><dd class="muted">Hatch ran the proof system's one-time setup alone. Anyone who got its secret could fake AI alarms, but a fake alarm can only send your money back to your wallet: you'd lose some interest, never your deposit. AI-alarm exits pay watchers nothing, so faking one earns nothing. Turning off the AI exit stops it.</dd>
-    <dt>The AI model</dt><dd class="muted">Trained on 7 days of real Blend history (all the public Stellar RPC keeps) plus made-up attacks. New vaults pin the model live when they're created, so a new model needs your say-so. Only Hatch's admin key can propose one, and it goes live after a public wait (${wait}).</dd>
+    <dt>The AI model</dt><dd class="muted">Trained on 7 days of real Blend history (all the public Stellar RPC keeps) plus made-up attacks. New vaults pin the model live when they're created, so a new model needs your say-so. Only Hatch's admin key can propose one, and it goes live after a public wait (${wait}).<span id="trust-model"></span></dd>
     ${REPO_URL ? `<dt>Source</dt><dd>${repoLink("Code on GitHub ↗")} · <a href="${REPO_URL}/issues" target="_blank" rel="noreferrer">Report a problem ↗</a></dd>` : ""}
   </dl>`;
 }
@@ -1127,23 +1127,23 @@ function readForm(): Draft {
 
 // Pin the AI model live today, so a newly proposed model needs the owner's say-so.
 async function modelPin(existing?: Uint8Array | null): Promise<xdr.ScVal> {
-  const pin = existing ?? (await safe(read(A.zk, "current", [])));
+  const pin = existing ?? (await read(A.zk, "current", [])); // a failed read must not create an unpinned vault
   return pin ? h.bytes(pin) : xdr.ScVal.scvVoid();
 }
-/** `peg`: the vault's peg rule; leave undefined for vaults made before it existed (their rules have no such field). */
-function rulesVal(d: Draft, pin: xdr.ScVal, peg?: number) {
+/** `keep`: the vault's own rules, when only the AI model changes. `peg`: the vault's peg rule; leave undefined for vaults made before it existed (their rules have no such field). */
+function rulesVal(d: Draft, pin: xdr.ScVal, peg?: number, keep?: { cooldown: number; exit_status: number; tip: bigint }) {
   return h.struct({
     ...(peg === undefined ? {} : { peg_bps: h.u32(peg) }),
     ai_exit: xdr.ScVal.scvBool(d.ai),
-    cooldown: h.u32(LEDGERS_PER_HOUR),
-    exit_status: h.u32(4),
+    cooldown: h.u32(Number(keep?.cooldown ?? LEDGERS_PER_HOUR)),
+    exit_status: h.u32(Number(keep?.exit_status ?? 4)),
     max_moves_week: h.u32(d.moves),
     min_gain_bps: h.u32(d.gain),
     min_hold: h.u32(d.hold),
     model_pin: pin,
     pools: h.vec(d.pools.map(h.addr)),
     price_jump_bps: h.u32(d.jump),
-    tip: h.i128(1_000_000n),
+    tip: h.i128(BigInt(keep?.tip ?? 1_000_000n)),
   });
 }
 
@@ -1208,7 +1208,7 @@ function rulesFields(views: PoolView[], d: Draft, n: (i: number) => string) {
         <div><label class="field" for="moves">At most</label>
           <select id="moves">${opt(d.moves, [[1, "1 move a week"], [3, "3 moves a week"], [7, "7 moves a week"]])}</select></div>
       </div>
-      <p class="small muted">Each move pays the watcher bot that does it 0.1 XLM, from your vault. After a move your vault waits at least an hour before the next.</p>
+      <p class="small muted">Each move pays the watcher bot that does it 0.1 ${COIN}, from your vault. After a move your vault waits at least an hour before the next.</p>
       <div class="micro" style="margin-top:20px">What gets you out</div>
       <div class="choice locked"><input type="checkbox" checked disabled aria-label="Public warning signs, always on" /><span><b>Public warning signs</b> (always on)<br /><span class="small muted">The pool is frozen · a price in the pool jumps by
         <select id="jump" aria-label="Price jump limit" class="inline">${opt(d.jump, [[2000, "20%"], [5000, "50%"], [10000, "100%"]])}</select>
@@ -1241,7 +1241,7 @@ async function setupFlow(title: string) {
   main().innerHTML = `
     <div class="micro">Set up</div>
     <div class="row between"><h2 style="margin:0">${title}</h2>${coinSwitch()}</div>
-    <p class="muted">${me ? "Two signatures: one creates your own vault contract with these rules, one moves your ${COIN} in." : "Try it without a wallet: change anything below and see exactly what you'd sign. You connect a wallet only when you deploy."}</p>
+    <p class="muted">${me ? `Two signatures: one creates your own vault contract with these rules, one moves your ${COIN} in.` : "Try it without a wallet: change anything below and see exactly what you'd sign. You connect a wallet only when you deploy."}</p>
     <ol class="stepper" aria-label="Steps"><li>Choose pools</li><li>Set rules</li><li>Deploy &amp; deposit</li></ol>
     <form id="f" class="stack" novalidate>
       ${rulesFields(views, d, step)}
@@ -1310,6 +1310,8 @@ const toStroops = (amt: number) => BigInt(Math.round(amt * 1e7));
 
 async function deploy(views: PoolView[], d: Draft) {
   if (!d.pools.length) throw new Error("Pick at least one pool.");
+  if (!vaultKnown) await lookUpVault();
+  if (vaultId) throw new Error(`You already have a ${COIN} vault. Open your dashboard.`);
   const done: string[] = [];
   const res = await submit(A.factory, "create", [h.addr(me), h.addr(ASSET), rulesVal(d, await modelPin(), COIN === "USDC" ? PEG_BPS : 0)]);
   vaultId = await read(A.factory, "vault_of", [h.addr(me), h.addr(ASSET)]);
@@ -1347,11 +1349,14 @@ async function dashboard() {
     return;
   }
   if (!me) return void location.replace("#/setup");
+  if (!vaultKnown) await lookUpVault();
   if (!vaultId) return setupFlow("Welcome. Let's set up your vault.");
   main().innerHTML = `<div class="micro">Dashboard</div><h2>Your vault</h2>${skeletonCards(2)}`;
-  const [info, value, views, bal, events, ws, flags] = await Promise.all([
+  const [info, value, warning, views, bal, events, ws, flags] = await Promise.all([
     read(vaultId, "info"),
     safe(read(vaultId, "value")),
+    // what the vault itself says: a reason number, null for no warning, undefined if the read failed
+    read(vaultId, "warning").then((x) => (x == null ? null : Number(x)), () => undefined),
     allPools(),
     walletBalance(),
     safe(vaultEvents(vaultId)).then((x) => x ?? []),
@@ -1378,6 +1383,7 @@ async function dashboard() {
             : "no snapshots recorded yet"
       } · ${ws.vaultCount} vault${ws.vaultCount === 1 ? "" : "s"} listed (empty ones need no watching) · <span class="nowrap">auto-updates</span></span></div>`
     : "";
+  const peg = Number(info.rules?.peg_bps ?? 0);
   // Explain why the bot stayed put + live status of every exit check on the current pool
   let checksHtml = "";
   if (pool && p) {
@@ -1388,25 +1394,37 @@ async function dashboard() {
     const stayText =
       bestOther && diffBps !== null
         ? diffBps >= d.gain
-          ? `<b>${esc(poolName(bestOther.id))}</b> leads by <b>+${pct(diffBps)} a year</b> — waiting for hold window (${holdWords(d.hold)}) or cooldown.`
+          ? `${esc(poolName(bestOther.id))} pays +${pct(diffBps)} a year more. ${
+              (bestOther.review?.verdict ?? 0) >= 2
+                ? `No move: the signed AI review is stopping moves into it.`
+                : movesThisWeek >= d.moves
+                  ? `No move: your vault has used its ${d.moves} move${d.moves === 1 ? "" : "s"} for this week.`
+                  : `Waiting for it to pay more for ${holdWords(d.hold)}, or for the hour between moves to pass.`
+            }`
           : `Staying in <b>${esc(poolName(pool))}</b>: ${esc(poolName(bestOther.id))} pays ${diffBps >= 0 ? `+${pct(diffBps)}` : pct(diffBps)} a year vs here (needs <b>+${pct(d.gain)} a year</b> to move).`
         : `No other pool on your list has enough rate history yet to compare.`;
     const okStatus = p.status !== null && p.status < Number(info.rules.exit_status);
     const okPrice = p.priceMoveBps === null || p.priceMoveBps < d.jump;
     const okValue = !p.valueDrop;
+    const unasked = warning === undefined; // no tick unless the vault itself said all is well
+    const [okClass, okMark] = unasked ? ["", "?"] : ["ok", "✓"];
     const okCode = p.blendCode;
     checksHtml = `<div class="checks-box small">
       <div class="micro">Live checks on ${esc(poolName(pool))}</div>
       <div class="check-pills">
         <span class="cpill ${okStatus ? "ok" : "bad"}">${okStatus ? "✓" : "✕"} Status: ${esc(statusWords(p.status)[0])}</span>
-        <span class="cpill ${okPrice ? "ok" : "bad"}">${okPrice ? "✓" : "✕"} Price move: ${p.priceMoveBps != null ? pct(p.priceMoveBps, 1) : "0%"} / ${pct(d.jump, 0)}</span>
-        <span class="cpill ${okValue ? "ok" : "bad"}">${okValue ? "✓" : "✕"} Share value: ${okValue ? "OK" : "dropped"}</span>
+        <span class="cpill ${okPrice ? okClass : "bad"}">${okPrice ? okMark : "✕"} Price move: ${p.priceMoveBps != null ? pct(p.priceMoveBps, 1) : unasked ? "couldn't check" : "0%"} / ${pct(d.jump, 0)}</span>
+        <span class="cpill ${okValue ? okClass : "bad"}">${okValue ? okMark : "✕"} Share value: ${!okValue ? "dropped" : unasked ? "couldn't check" : "OK"}</span>
         <span class="cpill ${okCode ? "ok" : "bad"}">${okCode ? "✓" : "✕"} Code: ${okCode ? "Blend V2" : "changed"}</span>
+        ${peg ? `<span class="cpill ${warning === 8 ? "bad" : warning === null ? "ok" : ""}">${warning === 8 ? "✕ USDC price: off $1" : warning === null ? "✓ USDC price: OK" : "? USDC price: couldn't check"}</span>` : ""}
         <span class="cpill ${d.ai ? "ai" : ""}">● AI watcher: ${d.ai ? "On" : "Off"}</span>
       </div>
       <div class="muted">${stayText} <span class="nowrap">(${movesThisWeek}/${d.moves} moves this week)</span></div>
     </div>`;
   }
+  // a newer AI model is live than the one this owner approved
+  const myModel = info.rules?.model_pin ? h.hex(info.rules.model_pin) : null;
+  const newModel = d.ai && myModel && ws?.modelHash && ws.modelHash !== myModel ? ws.modelHash : null;
   const overlays: Record<string, ChartOverlay> = {};
   for (const v of mine) {
     const pk = ws?.pokes.find((x) => x.pool === v.id);
@@ -1420,10 +1438,14 @@ async function dashboard() {
   }
   const charts = await rateCharts(mine.map((v) => v.id), overlays).catch(() => "");
   const lastExit = events.find((e) => e.kind === "exited" && Number(e.d.reason) !== 7);
+  const warned = phase === "Active" && warning != null;
   const status =
-    phase === "Active" ? `<span class="pill green">✓ Protected</span>` : phase === "Exiting" ? `<span class="pill amber">Getting you out</span>` : `<span class="pill">Not in a pool</span>`;
-  const statusTip =
-    phase === "Active"
+    warned ? `<span class="pill red">Warning sign</span>` : phase === "Active" && warning === undefined ? `<span class="pill amber">Couldn't check</span>` : phase === "Active" ? `<span class="pill green">✓ Protected</span>` : phase === "Exiting" ? `<span class="pill amber">Getting you out</span>` : `<span class="pill">Not in a pool</span>`;
+  const statusTip = warned
+    ? `Your vault sees a warning sign: ${REASONS[warning!] ?? "a rule fired"}. Any watcher can now get you out.`
+    : phase === "Active" && warning === undefined
+    ? "We couldn't ask your vault whether it sees a warning sign. Reload to try again."
+    : phase === "Active"
       ? "Your money is in a pool on your list, and watchers check that pool around the clock."
       : phase === "Exiting"
         ? "A rule fired and your vault is bringing your money back. Watchers finish as soon as the pool has cash."
@@ -1440,6 +1462,7 @@ async function dashboard() {
             ? `In <b>${esc(poolName(pool))}</b>, paying <b class="nowrap">${p?.earnedBps != null ? `${pct(p.earnedBps)} a year` : "(measuring)"}</b>${tip(`The pool's own rate${p?.earnedBps != null ? `, measured on-chain over the last ${num(p.earnedHours, 0)} hours` : ""}. Everyone in the pool earns the same rate.`)}`
             : `<span class="muted">Not in a pool: your money is in your wallet.</span>`
         }</p>
+        ${warned ? `<p class="small bad-text" style="margin:0">Your vault sees a warning sign: ${esc(REASONS[warning!] ?? "a rule fired")}. Watchers can get you out now, and so can you.</p>` : ""}
         ${watcherNote}
         ${checksHtml}
         <div class="soft small">${
@@ -1453,6 +1476,15 @@ async function dashboard() {
           <button type="submit" id="add-go">Add ${COIN}</button>
         </form>
         <p class="small muted" style="margin:0">${bal !== null ? `Your wallet holds ${xlm(BigInt(bal))}.` : ""}</p>
+        ${
+          pool
+            ? `<form id="take" class="row" novalidate>
+          <label class="sr" for="take-amt">${COIN} to take out</label>
+          <input id="take-amt" type="number" min="0" step="any" placeholder="${COIN} to take out" inputmode="decimal" style="flex:1;min-width:120px" />
+          <button type="submit" class="ghost" id="take-go">Take out ${COIN}</button>
+        </form>`
+            : ""
+        }
         <div class="row between">
           <span class="small muted">Everything back to your wallet, in one signature.</span>
           <button class="danger" id="withdraw" ${pool ? "" : "disabled"}>Withdraw everything</button>
@@ -1462,10 +1494,16 @@ async function dashboard() {
         <div class="row between"><span class="micro">Your rules</span><button type="button" class="ghost small" id="edit-open" aria-controls="edit" aria-expanded="${!!addPick}">${addPick ? "Close" : "Change"}</button></div>
         <dl class="kv">
           <dt>Pools</dt><dd>${esc(list(d.pools.map(poolName)))}</dd>
-          <dt>Moves</dt><dd>when another pool paid ${pct(d.gain)} a year more for ${holdWords(d.hold)}, up to ${d.moves} a week${tip("Watcher bots make the move and earn 0.1 XLM from your vault for it. Your vault checks the rule itself before anything moves.")}</dd>
-          <dt>Gets you out</dt><dd>if a price jumps by ${pct(d.jump, 0)} or more between two checks, the pool freezes, share value drops, or its code changes${tip("These public rules are always on. Any watcher can trigger them, and your vault checks them itself. Exits only ever pay your wallet.")}</dd>
-          <dt>AI watcher</dt><dd><span class="pill ${d.ai ? "green" : ""}">${d.ai ? "On" : "Off"}</span>${tip("A model trained on real Blend history watches for attack patterns. It can only get you out with a zero-knowledge proof, checked by your vault, that the model alarmed on the pool's real recorded history.")}</dd>
+          <dt>Moves</dt><dd>when another pool paid ${pct(d.gain)} a year more for ${holdWords(d.hold)}, up to ${d.moves} a week${tip("Watcher bots make the move and earn ${xlm(BigInt(info.rules.tip))} from your vault for it. Your vault checks the rule itself before anything moves.")}</dd>
+          <dt>Gets you out</dt><dd>if a price jumps by ${pct(d.jump, 0)} or more between two checks, the pool freezes, share value drops, ${peg ? `the pool prices USDC ${pct(peg, 0)} or more away from $1, ` : ""}or its code changes${tip("These public rules are always on. Any watcher can trigger them, and your vault checks them itself. Exits only ever pay your wallet.")}</dd>
+          <dt>AI watcher</dt><dd><span class="pill ${d.ai ? "green" : ""}">${d.ai ? "On" : "Off"}</span>${tip("A model trained on real Blend history watches for attack patterns. It can only get you out with a zero-knowledge proof, checked by your vault, that the model alarmed on the pool's real recorded history.")}${d.ai ? `<div class="muted">${myModel ? `Trusts model ${contractLink(A.zk, `${myModel.slice(0, 8)}…`)}` : "Follows whichever model is live"}</div>` : ""}</dd>
         </dl>
+        ${
+          newModel
+            ? `<div class="soft small stack"><span>A new AI model is live. Your vault only trusts the one you approved, ${contractLink(A.zk, `${myModel!.slice(0, 8)}…`)}. Switch to ${contractLink(A.zk, `${newModel.slice(0, 8)}…`)} to use the new one. AI alarms for the old model work only while a watcher still runs it.</span>
+          <div class="row between"><span class="muted">One signature. Only the model changes.</span><button type="button" class="small" id="use-model">Switch model</button></div></div>`
+            : ""
+        }
       </div>
     </section>
     <section><details id="edit" ${addPick ? "open" : ""}>
@@ -1487,7 +1525,7 @@ async function dashboard() {
       <div class="micro">Pools on your list${tip("Live data for each pool you allowed. Your vault moves you to the one that has really paid the most.")}</div>
       ${charts}
       <div class="table-wrap"><table class="cards-sm">
-        <thead><tr><th>Pool</th><th>Rate a year</th><th>Lent out</th><th>Last checked</th><th>Review${tip(`An AI reviewer signs verdicts on each pool. A verdict can stop moves into a pool, never move money. Paused on ${NET_LOWER} for now.`)}</th><th>Risk</th></tr></thead>
+        <thead><tr><th>Pool</th><th>Rate a year</th><th>Lent out</th><th>Last checked</th><th>Review${tip(`An AI reviewer signs verdicts on each pool. A verdict can stop moves into a pool, never move money.`)}</th><th>Risk</th></tr></thead>
         <tbody>${mine
           .map((v) => {
             const pk = ws?.pokes.find((x) => x.pool === v.id);
@@ -1524,6 +1562,16 @@ async function dashboard() {
     forgetWallet();
     route();
   };
+  const switchBtn = document.getElementById("use-model") as HTMLButtonElement | null;
+  if (switchBtn)
+    switchBtn.onclick = () =>
+      busy(switchBtn, "Check your wallet…", async () => {
+        // sign exactly the model shown, and keep every other rule as it is on-chain
+        const r = info.rules;
+        const res = await submit(vaultId!, "set_rules", [rulesVal(d, h.bytes(h.unhex(newModel!)), r.peg_bps === undefined ? undefined : Number(r.peg_bps), r)]);
+        toast(`Your vault now uses the new AI model. ${txLink(res.hash)}`);
+        refresh();
+      });
   $("#f").onsubmit = (e) => {
     e.preventDefault();
     busy($("#save") as HTMLButtonElement, "Check your wallet…", async () => {
@@ -1548,35 +1596,38 @@ async function dashboard() {
       refresh();
     });
   };
+  const take = document.getElementById("take");
+  if (take)
+    take.onsubmit = (e) => {
+      e.preventDefault();
+      busy($("#take-go") as HTMLButtonElement, "Check your wallet…", async () => {
+        const n = Number(($("#take-amt") as HTMLInputElement).value);
+        if (!(n > 0)) throw new Error(`Enter how much ${COIN} to take out.`);
+        if (value != null && toStroops(n) > BigInt(value)) throw new Error(`Your vault holds ${xlm(BigInt(value))}. To take it all, use Withdraw everything.`);
+        const res = await submit(vaultId!, "withdraw", [h.i128(toStroops(n))]);
+        toast(`Done. If the pool was short of cash, you got what it had. ${txLink(res.hash)}`);
+        refresh();
+      });
+    };
   $("#withdraw").onclick = (e) =>
     busy(e.currentTarget as HTMLButtonElement, "Check your wallet…", async () => {
       // new vaults: exit_now takes the free cash now and lets watchers finish the rest (no tip)
       const res = 'exit_start' in info
         ? await submit(vaultId!, 'exit_now', [])
         : await submit(vaultId!, 'withdraw', [h.i128(h.I128_MAX)]);
-      toast(`Done: your XLM is coming back to your wallet. If the pool is short of cash, watchers send the rest as it frees up. ${txLink(res.hash)}`);
+      toast(`Done: your ${COIN} is coming back to your wallet. ${"exit_start" in info ? "If the pool is short of cash, watchers send the rest as it frees up." : "If the pool was short of cash, some is still in it: withdraw again later."} ${txLink(res.hash)}`);
       refresh();
     });
   alarmPopup(events);
 }
 
+type WatcherWork = VEvent & { vault: string; coin: string };
 type VEvent = { kind: string; ledger: number; tx: string; d: any };
-// RPC scans at most 10k ledgers per call, so page until the cursor reaches the latest ledger.
 const contractEvents = (id: string) => cached(`rawevents:${id}`, 15_000, () => scanEvents(id));
 async function scanEvents(id: string) {
-  const s = h.server(net);
-  const latest = (await s.getLatestLedger()).sequence;
-  const out: { topic: any[]; ledger: number; tx: string; value: any }[] = [];
-  const filters = [{ type: "contract", contractIds: [id] }];
-  let cursor: string | undefined;
-  for (let i = 0; i < 40; i++) {
-    const r: any = await s.getEvents((cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: Math.max(A.deployed_ledger ?? 1, latest - 110_000), limit: 100 }) as any);
-    for (const e of r.events) out.push({ topic: e.topic.map((x: xdr.ScVal) => scValToNative(x)), ledger: e.ledger, tx: e.txHash, value: scValToNative(e.value) });
-    cursor = r.cursor;
-    const at = cursor ? Number(BigInt(cursor.split("-")[0]) >> 32n) : latest;
-    if (r.events.length < 100 && at >= (r.latestLedger ?? latest)) break;
-  }
-  return out.reverse();
+  const start = Math.max(A.deployed_ledger ?? 1, (await nowLedger()) - 110_000);
+  const evs = await h.eventsSince(net, start, [{ type: "contract", contractIds: [id] }]);
+  return evs.map((e) => ({ topic: e.topic.map((x) => scValToNative(x)) as any[], ledger: e.ledger, tx: e.txHash, value: scValToNative(e.value) })).reverse();
 }
 const vaultEvents = (id: string): Promise<VEvent[]> =>
   cached(`events:${id}`, 20_000, async () => (await contractEvents(id)).filter((e) => e.topic[0] === "hatch").map((e) => ({ kind: e.topic[1], ledger: e.ledger, tx: e.tx, d: e.value })));
@@ -1619,9 +1670,12 @@ const skeletonCards = (n: number) => `<div class="grid g2" style="margin-top:16p
 const skeletonRows = (cols: number, rows: number) =>
   `<tbody aria-busy="true">${`<tr>${'<td><span class="sk w80"></span><span class="sk w40"></span></td>'.repeat(cols)}</tr>`.repeat(rows)}</tbody>`;
 
-const POOL_HEAD = `<thead><tr><th>Pool</th><th>Rate a year</th><th>XLM supplied</th><th>Lent out</th><th>Last checked</th><th>Status</th><th>Latest review</th><th>Risk</th></tr></thead>`;
+const POOL_HEAD = `<thead><tr><th>Pool</th><th>Rate a year</th><th>${COIN} supplied</th><th>Lent out</th><th>Last checked</th><th>Status</th><th>Latest review</th><th>Risk</th></tr></thead>`;
 
-function watcherCard(ws: WatcherStatus | null, work: (VEvent & { vault: string })[]) {
+const pendingWords = (ws: WatcherStatus) =>
+  ws.pendingModel ? ` A new model, ${contractLink(A.zk, `${ws.pendingModel.hash.slice(0, 8)}…`)}, was proposed and can go live from block ${ws.pendingModel.liveAt.toLocaleString("en-US")}.` : "";
+
+function watcherCard(ws: WatcherStatus | null, work: WatcherWork[]) {
   if (!ws) return "";
   const activeCount = ws.pokes.filter((p) => p.ledger !== null).length;
   heroPill(ws);
@@ -1631,9 +1685,9 @@ function watcherCard(ws: WatcherStatus | null, work: (VEvent & { vault: string }
           const who = `vault ${contractLink(e.vault)}`;
           const when = `<span class="small muted">${blockLink(e.ledger)} · ${txLink(e.tx, "on the explorer")}</span>`;
           if (e.kind === "moved") {
-            return `<li class="good"><b>Moved ${xlm(e.d.amount)}</b> from ${esc(poolName(e.d.from))} → ${esc(poolName(e.d.to))} (+${pct(Number(e.d.gain_bps))} a year) on ${who} by ${accountLink(e.d.keeper)}.<br />${when}</li>`;
+            return `<li class="good"><b>Moved ${xlm(e.d.amount, e.coin)}</b> from ${esc(poolName(e.d.from))} → ${esc(poolName(e.d.to))} (+${pct(Number(e.d.gain_bps))} a year) on ${who} by ${accountLink(e.d.keeper)}.<br />${when}</li>`;
           }
-          return `<li class="bad"><b>Exited ${xlm(e.d.amount)}</b> from ${esc(poolName(e.d.pool))} on ${who} (${esc(REASONS[e.d.reason] ?? "rule fired")}).<br />${when}</li>`;
+          return `<li class="bad"><b>Exited ${xlm(e.d.amount, e.coin)}</b> from ${esc(poolName(e.d.pool))} on ${who} (${esc(REASONS[e.d.reason] ?? "rule fired")}).<br />${when}</li>`;
         })
         .join("")}</ul>`
     : `<p class="small muted" style="margin:0">No moves or exits triggered across the ${ws.vaultCount} vault${ws.vaultCount === 1 ? "" : "s"} in the last 7 days. Pools are still being recorded on-chain every minute (${contractLink(A.memory, "memory log")} · ${contractLink(A.factory, "factory")}).</p>`;
@@ -1642,14 +1696,14 @@ function watcherCard(ws: WatcherStatus | null, work: (VEvent & { vault: string }
       <div class="row"><span class="pill ${watcherStatePill(ws.state)}"><span class="wdot ${ws.state}" aria-hidden="true"></span>${watcherStateLabel(ws.state)}</span>
         <span class="small muted">${
           ws.newest?.ledger
-            ? `Last pool snapshot <b>${agoWords(ws.newest.delta)}</b> (${blockLink(ws.newest.ledger)})`
+            ? `Last pool snapshot ${agoSpan(ws.newest.ledger, ws.nowLedger)} (${blockLink(ws.newest.ledger)})`
             : "No snapshots recorded yet"
         } · <b>${activeCount}/${POOLS.length}</b> pools recorded · <b>${ws.vaultCount}</b> vault${ws.vaultCount === 1 ? "" : "s"} listed (empty ones need no watching)</span></div>
       <a class="small" href="#/watchers">Run your own →</a>
     </div>
     <div class="tiers">
-      <div class="tier"><div class="tier-title"><span>Public rules</span><span class="pill ${watcherStatePill(ws.state)}">${ws.state === "live" ? "Active" : ws.state === "quiet" ? "Quiet" : "Stale"}</span></div><p class="small muted" style="margin:0">Reads on-chain pool state &amp; records snapshots in ${contractLink(A.memory)} every minute.</p></div>
-      <div class="tier"><div class="tier-title"><span>AI alarm</span><span class="pill ${ws.modelHash ? "indigo" : ""}">${ws.modelHash ? "On-chain" : "None"}</span></div><p class="small muted" style="margin:0">${ws.modelHash ? `Model <code>${ws.modelHash.slice(0, 10)}…</code> active in ${contractLink(A.zk)}. Proving runs off-chain and is verified on-chain when an alarm fires.` : "No model active yet."}</p></div>
+      <div class="tier"><div class="tier-title"><span>Public rules</span><span class="pill ${watcherStatePill(ws.state)}">${ws.state === "live" ? "Active" : ws.state === "quiet" ? "Quiet" : "Stale"}</span></div><p class="small muted" style="margin:0">Reads on-chain pool state &amp; records snapshots in ${contractLink(A.memory)} about every minute while a watcher runs.</p></div>
+      <div class="tier"><div class="tier-title"><span>AI alarm</span><span class="pill ${ws.modelHash ? "indigo" : ""}">${ws.modelHash ? "On-chain" : "None"}</span></div><p class="small muted" style="margin:0">${ws.modelHash ? `Model <code>${ws.modelHash.slice(0, 10)}…</code> active in ${contractLink(A.zk)}. Proving runs off-chain and is verified on-chain when an alarm fires.` : "No model active yet."}${pendingWords(ws)}</p></div>
       <div class="tier"><div class="tier-title"><span>AI reviewer</span><span class="pill ${ws.reviewedCount > 0 ? "green" : "amber"}">${ws.reviewedCount > 0 ? `${ws.reviewedCount}/${POOLS.length} signed` : "Paused"}</span></div><p class="small muted" style="margin:0">${ws.reviewedCount > 0 ? `Signed verdicts on ${ws.reviewedCount} of ${POOLS.length} pools in ${contractLink(A.review)}.` : `0/${POOLS.length} pools signed in ${contractLink(A.review)}. Not running yet.`}</p></div>
     </div>
     <div><div class="micro" style="margin-bottom:6px">Recent watcher work</div>${workHtml}</div>
@@ -1686,7 +1740,7 @@ async function pools(el: HTMLElement) {
           <td class="lead"><b>${esc(poolName(p.id))}</b><br />${contractLink(p.id)}<div class="small muted">${esc(POOL_ABOUT[p.id] ?? "")}</div>
             <a class="btn ghost small nowrap" style="margin-top:8px" href="${target}?pool=${p.id}">${me && vaultId ? "Approve in vault" : "Use in setup"} →</a></td>
           <td data-label="Rate a year">${earnedCell(p)}</td>
-          <td data-label="XLM supplied">${num(p.supplied, 0)}</td>
+          <td data-label="${COIN} supplied">${num(p.supplied, 0)}</td>
           <td data-label="Lent out">${pct(p.util, 0)}</td>
           <td data-label="Last checked" class="small" data-pool-checked="${p.id}">${checked}</td>
           <td data-label="Status"><span class="pill ${c}">${s}</span></td>
@@ -1709,13 +1763,13 @@ async function pools(el: HTMLElement) {
 // ---------- fire drills ----------
 
 type Drill = {
-  kind: "price" | "freeze" | "shield";
+  kind: "price" | "freeze" | "shield" | "ai";
   at: string;
   deposited: string;
   attack: { tx: string; ledger: number };
   exit: { tx: string; ledger: number; keeper: string; amount: string; reason: number } | null;
 };
-const DRILL_WORDS = { price: "Fake price: XLM 100× on Storm's price feed", freeze: "Pool frozen by its admin", shield: "Fake price, money held in Blend by a shielded smart wallet" };
+const DRILL_WORDS = { price: "Fake price: XLM 100× on Storm's price feed", freeze: "Pool frozen by its admin", shield: "Fake price, money held in Blend by a shielded smart wallet", ai: "A copy of the YieldBlox attack, with only the AI alarm to catch it" };
 
 /** Real crashes Hatch stages on Storm, its drill-only test pool. Newest first. */
 function drillsHtml() {
@@ -1725,7 +1779,7 @@ function drillsHtml() {
   return `
     <div style="margin-top:32px">
       <div class="micro">Fire drills on testnet</div>
-      <p class="muted" style="max-width:680px">Every so often Hatch crashes Storm for real: a test pool that exists only for drills, so no one else's money is in it. A drill vault holds test XLM there with the public rules on. Shield drills use a smart wallet that keeps its test XLM in Storm directly, with no Hatch vault, only a Hatch shield rule. The watcher isn't told about the drill: it has to notice the crash and send the exit, and the vault or the wallet checks the reason itself. Caught <b>${caught} of ${ds.length}</b>.</p>
+      <p class="muted" style="max-width:680px">Every so often Hatch crashes Storm for real: a test pool that exists only for drills, so no one else's money is in it. A drill vault holds test XLM there with the public rules on. Shield drills use a smart wallet that keeps its test XLM in Storm directly, with no Hatch vault, only a Hatch shield rule. AI drills fake a collateral price and borrow against it, with the vault's public price limit set out of reach, so only a proven AI alarm can get the money out. The watcher isn't told about the drill: it has to notice the crash and send the exit, and the vault or the wallet checks the reason itself. Caught <b>${caught} of ${ds.length}</b>.</p>
       <ul class="timeline" style="margin-top:12px">${ds
         .map((d) => {
           const when = new Date(d.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -1752,7 +1806,7 @@ const FEATURE_WORDS: ((v: number) => string)[] = [
 ];
 const plainLabel = (s: string) =>
   commas(s)
-    .replace(/^Bob arms Hatch\. Alice doesn't\./, "Replay starts. One vault has the raw price alarm, one has no protection. All alarms quiet.")
+    .replace(/^Bob arms Hatch\. Alice doesn't\./, "Replay starts. One vault has the raw price alarm, one has no protection.")
     .replace(/Keeper pulls Bob out/, "A watcher pulls that vault out");
 
 function record(el: HTMLElement) {
@@ -1920,7 +1974,7 @@ main().innerHTML = skeletonCards(2);
 StellarWalletsKit.getAddress()
   .then(async ({ address }) => {
     me = address;
-    vaultId = isDeployed ? await findVault(me) : null;
+    await lookUpVault();
   })
   .catch(() => {}) // no saved wallet: stay signed out
   .finally(route);

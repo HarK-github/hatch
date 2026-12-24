@@ -251,6 +251,68 @@ fn exits_on_a_proven_model_alarm_and_rejects_fakes() {
     let _ = t.vault(&owner2, r2);
 }
 
+fn prove(dir: &str, features: &Vec<i64>, e: &Env) -> vault::Proof {
+    let arg = features.iter().map(|x| x.to_string()).collect::<std::vec::Vec<_>>().join(",");
+    let out = std::process::Command::new("../../zk/target/release/hatch-zk")
+        .args(["prove", &format!("{dir}/model.json"), dir, &arg])
+        .output()
+        .expect("run hatch-zk (cargo build --release in zk/)");
+    assert!(out.status.success(), "{}", std::string::String::from_utf8_lossy(&out.stderr));
+    let path = format!("{dir}/last-proof.json");
+    std::fs::write(&path, &out.stdout).unwrap();
+    let (_, p) = crate::zk::load_proof(e, &path);
+    vault::Proof { a: p.a, b: p.b, c: p.c }
+}
+
+#[test]
+fn a_vault_keeps_its_model_until_the_owner_switches() {
+    let t = Auto::new();
+    let e = &t.w.env;
+    // a second real model: a fresh setup gives it its own keys and hash
+    let (old_dir, new_dir) = ("../../target/model-old", "../../target/model-new");
+    for d in [old_dir, new_dir] {
+        let ok = std::process::Command::new("../../zk/target/release/hatch-zk").args(["selftest", d]).output().expect("run hatch-zk");
+        assert!(ok.status.success());
+    }
+    let zk = zkc::Client::new(e, &t.factory.parts().1);
+    let go_live = |dir: &str| {
+        let hash = zk.mock_all_auths().propose(&crate::zk::load_vk(e, dir).0);
+        zk.activate();
+        hash
+    };
+    let old = go_live(old_dir);
+    let mut r = rules(e, &t.a, &t.b);
+    r.price_jump_bps = 1_000_000; // only the model can fire
+    r.model_pin = Some(old.clone());
+    let (stays, switches) = (t.w.user(10_000 * UNIT), t.w.user(10_000 * UNIT));
+    let (v1, v2) = (t.vault(&stays, r.clone()), t.vault(&switches, r.clone()));
+    for v in [&v1, &v2] {
+        v.mock_all_auths().deposit(&(1_000 * UNIT), &Some(t.a.clone()));
+    }
+    let new = go_live(new_dir);
+    assert_eq!(zk.current(), Some(new.clone()));
+    r.model_pin = Some(new.clone());
+    assert!(v2.try_set_rules(&r).is_err(), "only the owner can switch");
+    v2.mock_all_auths().set_rules(&r);
+
+    t.run(HOUR);
+    t.w.price(&t.w.ustry, 3 * crate::fixture::USD);
+    t.w.next_ledger(6);
+    t.mem.poke(&t.a);
+    let features = t.mem.features(&t.a, &t.w.xlm).unwrap();
+    let to = t.mem.latest(&t.a).unwrap().ledger;
+    let alarm = |model: &BytesN<32>, dir: &str| {
+        Some(vault::AlarmProof { model: model.clone(), from: to - 6, to, features: features.clone(), proof: prove(dir, &features, e) })
+    };
+    let (by_old, by_new) = (alarm(&old, old_dir), alarm(&new, new_dir));
+    let keeper = Address::generate(e);
+    e.cost_estimate().budget().reset_unlimited();
+    assert_eq!(code(v1.try_exit(&keeper, &by_new)), 11, "BadProof: its owner never approved the new model");
+    assert_eq!(code(v2.try_exit(&keeper, &by_old)), 11, "BadProof: its owner left the old model");
+    assert!(v1.exit(&keeper, &by_old) > 990 * UNIT, "the old model still protects a vault that didn't switch");
+    assert!(v2.exit(&keeper, &by_new) > 990 * UNIT);
+}
+
 #[test]
 fn partial_exit_when_cash_runs_out_then_finishes() {
     let t = Auto::new();

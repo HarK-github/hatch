@@ -79,14 +79,10 @@ async function positions(user: string) {
 
 async function orders(user: string) {
   const latest = (await h.server(net).getLatestLedger()).sequence;
-  const r: any = await h.server(net).getEvents({
-    startLedger: Math.max(dep.deployed_ledger ?? 1, latest - 120_000),
-    filters: [{ type: "contract", contractIds: [dep.hatch_evac] }],
-    limit: 1000,
-  });
+  const found = await h.eventsSince(net, Math.max(dep.deployed_ledger ?? 1, latest - 120_000), [{ type: "contract", contractIds: [dep.hatch_evac] }]);
   const ids: string[] = [];
   const fired = new Map<string, string>();
-  for (const ev of r.events) {
+  for (const ev of found) {
     const t = ev.topic.map((x: any) => scValToNative(x));
     const id = Buffer.from(t[2]).toString("hex");
     if (t[1] === "armed" && scValToNative(ev.value)?.owner === user) ids.push(id);

@@ -27,21 +27,13 @@ export function rpcChain(rpcUrls: string[], passphrase: string, hatch: string, k
         const filters = [];
         for (let k = 0; k < contracts.length && filters.length < 5; k += 5)
           filters.push({ type: "contract" as const, contractIds: contracts.slice(k, k + 5) });
-        let cursor: string | undefined;
-        for (;;) {
-          const r: any = await h
-            .server(n)
-            .getEvents(cursor ? { filters, cursor, limit: 200 } : { filters, startLedger: start, limit: 200 });
-          for (const ev of r.events)
-            out.push({
-              ledger: ev.ledger,
-              contract: String(ev.contractId?.contractId?.() ?? ev.contractId),
-              topic: ev.topic.map((t: xdr.ScVal) => scValToNative(t)),
-              value: scValToNative(ev.value),
-            });
-          if (r.events.length < 200) break;
-          cursor = r.cursor;
-        }
+        for (const ev of await h.eventsSince(n, start, filters))
+          out.push({
+            ledger: ev.ledger,
+            contract: String((ev.contractId as any)?.contractId?.() ?? ev.contractId),
+            topic: ev.topic.map((t: xdr.ScVal) => scValToNative(t)),
+            value: scValToNative(ev.value),
+          });
         return out;
       }),
 

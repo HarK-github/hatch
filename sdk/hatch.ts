@@ -164,7 +164,9 @@ export const randomId = () => crypto.getRandomValues(new Uint8Array(32));
 
 // ---------- transactions ----------
 
-export const server = (net: Net) => new rpc.Server(net.rpcUrl);
+/** A server that accepts a call but never replies must fail, or a watcher waits on it forever. */
+const TIMEOUT_MS = 10_000;
+export const server = (net: Net) => new rpc.Server(net.rpcUrl, { timeout: TIMEOUT_MS });
 
 /** Build, simulate and assemble an invocation from `source`. Throws the simulation error. */
 export async function prepare(
@@ -281,6 +283,18 @@ export async function wasmHash(net: Net, contractId: string): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", wasm)));
 }
 
+/** Every event from `startLedger` to now. One RPC call scans only ~10k ledgers, so follow the cursor to the end. */
+export async function eventsSince(net: Net, startLedger: number, filters: rpc.Api.EventFilter[]): Promise<rpc.Api.EventResponse[]> {
+  const out: rpc.Api.EventResponse[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const r: any = await server(net).getEvents((cursor ? { filters, cursor, limit: 1000 } : { filters, startLedger, limit: 1000 }) as any);
+    out.push(...r.events);
+    if (!r.cursor || r.cursor === cursor || (r.events.length < 1000 && Number(BigInt(r.cursor.split("-")[0]) >> 32n) >= r.latestLedger - 1)) return out;
+    cursor = r.cursor;
+  }
+}
+
 /** Is this alarm true right now? Mirrors hatch_evac's on-chain check, so the app can
  *  warn before arming an order that would fire at once. AmmLoss is always false
  *  here: its baseline is taken when the order is armed. */
@@ -315,6 +329,36 @@ export async function alarmNow(net: Net, source: string, a: Alarm): Promise<bool
   }
 }
 
+// ---------- vaults and pools ----------
+
+/** Why a vault exited, by the contract's Reason number. */
+export const EXIT_REASONS: Record<number, string> = {
+  1: "the pool was frozen by its admin or by Blend's safety system",
+  2: "a price in the pool jumped by your limit or more between two checks",
+  3: "the value of each share in the pool went down (a loss was written off)",
+  4: "the pool's code was changed after you went in",
+  5: "the AI watcher saw an attack pattern and proved it on-chain",
+  6: "finishing an exit that started earlier",
+  7: "you asked to take everything out",
+  8: "the pool priced your dollar coin 2% or more away from $1",
+};
+
+export const LEDGERS_PER_YEAR = 6_307_200;
+export const LEDGERS_PER_HOUR = 720;
+
+/** Value-per-share growth over the longest window the memory contract has, as a yearly rate. */
+export async function earnedRate(net: Net, source: string, memory: string, pool: string, asset: string): Promise<{ bps: number | null; hours: number }> {
+  for (const hours of [72, 24, 6, 2, 1]) {
+    const g = await read(net, source, memory, "growth", [addr(pool), addr(asset), u32(hours * LEDGERS_PER_HOUR)]).catch(() => null);
+    if (g) {
+      const start = Number(g.b_rate_start);
+      const span = g.to_ledger - g.from_ledger;
+      if (start > 0 && span > 0) return { bps: ((Number(g.b_rate_end) - start) / start) * 10_000 * (LEDGERS_PER_YEAR / span), hours: span / LEDGERS_PER_HOUR };
+    }
+  }
+  return { bps: null, hours: 0 };
+}
+
 // ---------- who is watching ----------
 
 /** Accounts that sent a direct `poke` to the pool log at these ledgers (Horizon), with the
@@ -325,9 +369,10 @@ export async function watchersAt(horizonUrl: string, memory: string, ledgers: nu
   const uniq = [...new Set(ledgers)].filter((l) => l > 0);
   await Promise.all(
     uniq.map(async (l) => {
-      const r = await fetch(`${horizonUrl}/ledgers/${l}/operations?limit=200`).catch(() => null);
-      if (!r?.ok) return;
-      const j: any = await r.json();
+      const j: any = await fetch(`${horizonUrl}/ledgers/${l}/operations?limit=200`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (!j) return;
       for (const op of j._embedded?.records ?? []) {
         if (op.type !== "invoke_host_function" || !op.transaction_successful) continue;
         try {

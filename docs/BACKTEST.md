@@ -79,7 +79,7 @@ Carol's exit carries a real Groth16 proof, checked on-chain: 83,139,917 instruct
 | Reserve state rebuilt backwards from the events, one snapshot per ledger, for the 2 busiest pools (`CBAKAZUE…`, `CAJJZSGM…`; YieldBlox's `CCCCIQSD…` left out) | the file above | `zk/src/dataset.rs` |
 | ~60k normal samples over gaps of 1–720 ledgers; ~30k attack samples made by injecting fake prices (1.6×–300×), cash drains, bad debt and runs into copies | the snapshots | `zk/src/dataset.rs` |
 | A random forest, 64 trees of depth 4, 5 features tried per split; the alarm bar is the highest normal training score + 1 | 80% of samples | `zk/src/train.rs` |
-| Held-out test: **0 false alarms in 11,995** normal samples, **5,593 of 6,003 attacks caught (93%)** | the other 20% | [model-report.json](../backtest/model-report.json) |
+| Held-out test: **0 false alarms in 11,995** normal samples, **5,593 of 6,003 simulated attacks caught (93%)** | the other 20% | [model-report.json](../backtest/model-report.json) |
 
 The model's weights and the seed stay private (`zk/secret/`, not committed); only the verifying key is public ([zk/models/](../zk/models)).
 

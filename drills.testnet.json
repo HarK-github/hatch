@@ -63,5 +63,49 @@
     "undo": {
       "tx": "a59d7eeaba46a116c133bf4cd5b6400f1c51cbe0d6da8ec3c7c47064c6738b55"
     }
+  },
+  {
+    "kind": "ai",
+    "at": "2026-12-24T21:17:00.836Z",
+    "vault": "CBH4ST2AQWWTRCW7IGNGC5ZKPGF5UTLWOAQPULXVH3LS64757NRE26K6",
+    "pool": "CADFUM7ABTH6A26PAZOVINND5WQ7EVMLL6YI3AVMPVIEQWSXR5GW5YOS",
+    "deposited": "500000005",
+    "attack": {
+      "tx": "04e46593990b6f96c2e7941f870519361a6c75f74b3097ce891719fa8cf8e09d",
+      "ledger": 6424672
+    },
+    "exit": {
+      "tx": "b4984b5e0eb66c9529f821eebc8eb40ad1822d3615de09479dbf64d26a687a76",
+      "ledger": 6424680,
+      "keeper": "GA6SIV2YHZZ4A2QFU5Z7NLPNFBHYMNEQ27GZL6H42TWWSCOGWFECZXDZ",
+      "amount": "500000060",
+      "remaining": "0",
+      "reason": 5
+    },
+    "undo": {
+      "tx": "b4bee865f4dbc72d6e04fe35368965e5b755630c1611ff336db3c956632560a1"
+    }
+  },
+  {
+    "kind": "price",
+    "at": "2026-12-24T21:24:44.879Z",
+    "vault": "CCUY4C5MWCK5MNEC7Z2TAFCZ3LEB7CATPSE264R2GFYOEDPMVXNUKJBU",
+    "pool": "CADFUM7ABTH6A26PAZOVINND5WQ7EVMLL6YI3AVMPVIEQWSXR5GW5YOS",
+    "deposited": "500000006",
+    "attack": {
+      "tx": "6fd9deb9aa6937ccc9ec91a07a14fe51d8a7a33d36a9cb354aee4149c843d4a7",
+      "ledger": 6424765
+    },
+    "exit": {
+      "tx": "47f9948c1fad549911532590f5f154dacd9f4a66fa89b26e75b7fb9471121c42",
+      "ledger": 6424766,
+      "keeper": "GA6SIV2YHZZ4A2QFU5Z7NLPNFBHYMNEQ27GZL6H42TWWSCOGWFECZXDZ",
+      "amount": "499000007",
+      "remaining": "0",
+      "reason": 2
+    },
+    "undo": {
+      "tx": "300edd3bad7d0a0232a6de11f823b09bcb0ca5b3f188cc7bc046b0dd7b3d0131"
+    }
   }
 ]

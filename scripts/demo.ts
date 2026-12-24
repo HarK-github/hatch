@@ -67,8 +67,7 @@ async function firedByKeeper(id: Uint8Array, since: number) {
 
 // Orders left open by an earlier, interrupted run would withdraw Bob's whole balance first.
 {
-  const r: any = await h.server(net).getEvents({ startLedger: dep.deployed_ledger, filters: [{ type: "contract", contractIds: [dep.hatch_evac] }], limit: 1000 });
-  for (const ev of r.events) {
+  for (const ev of await h.eventsSince(net, dep.deployed_ledger, [{ type: "contract", contractIds: [dep.hatch_evac] }])) {
     const t = ev.topic.map((x: any) => scValToNative(x));
     if (t[1] !== "armed" || scValToNative(ev.value).owner !== bob.publicKey()) continue;
     if ((await h.getEntry(net, bob.publicKey(), t[2])).state === 0) {

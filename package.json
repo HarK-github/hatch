@@ -8,7 +8,7 @@
   "scripts": {
     "build:contracts": "stellar contract build",
     "test:contracts": "cargo test",
-    "test:js": "node --test keeper/*.test.ts bot/*.test.ts",
+    "test:js": "node --test keeper/*.test.ts bot/*.test.ts cli/*.test.ts",
     "autopilot": "node bot/autopilot.ts",
     "deploy:autopilot": "node scripts/deploy-autopilot.ts",
     "deploy:mainnet": "node scripts/deploy-mainnet.ts",
@@ -18,6 +18,7 @@
     "demo": "node scripts/demo.ts",
     "s1": "node scripts/s1.ts",
     "hatch": "node cli/hatch.ts",
+    "tui": "node cli/tui.ts",
     "drill": "node scripts/drill.ts",
     "shield-drill": "node scripts/shield.ts"
   },

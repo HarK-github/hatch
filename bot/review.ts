@@ -3,7 +3,7 @@
 // It can never move money or trigger an exit. Every verdict is signed on-chain with
 // the sha256 of the exact facts it read, and the facts are saved next to it, so
 // anyone can check what the model saw.
-// Disabled unless ANTHROPIC_API_KEY (or an `ant auth login` profile) is set.
+// Off unless ANTHROPIC_API_KEY is set (or, after `ant auth login`, HATCH_REVIEW=1).
 import Anthropic from "@anthropic-ai/sdk";
 import { createHash } from "node:crypto";
 
@@ -43,7 +43,8 @@ export function canonicalJson(value: unknown): string {
 
 export const factsHash = (facts: unknown) => createHash("sha256").update(canonicalJson(facts)).digest();
 
-export const REVIEW_MODEL = process.env.HATCH_REVIEW_MODEL ?? "claude-opus-5-6";
+// || not ??: Docker Compose passes an unset setting as an empty string
+export const REVIEW_MODEL = process.env.HATCH_REVIEW_MODEL || "claude-opus-5-6";
 
 export function reviewerEnabled() {
   return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE || process.env.HATCH_REVIEW === "1");
@@ -53,7 +54,7 @@ let client: Anthropic | null = null;
 
 /** Ask the model for a verdict on `facts`. Returns null if it declined or failed. */
 export async function review(facts: unknown): Promise<Verdict | null> {
-  client ??= new Anthropic();
+  client ??= new Anthropic({ timeout: 120_000 });
   try {
     const useFallback = process.env.HATCH_REVIEW_FALLBACK === "1";
     const req: Record<string, unknown> = {
@@ -78,7 +79,7 @@ export async function review(facts: unknown): Promise<Verdict | null> {
     if (!Number.isInteger(v.verdict) || v.verdict < 0 || v.verdict > 3 || typeof v.note !== "string") return null;
     return { verdict: v.verdict, note: v.note.slice(0, 200) };
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) console.error("review: not signed in to the Claude API; tier 2 is off");
+    if (e instanceof Anthropic.AuthenticationError) console.error("review: the AI API refused the key; no review this time");
     else if (e instanceof Anthropic.RateLimitError) console.error("review: rate limited, will retry next round");
     else if (e instanceof Anthropic.APIError) console.error(`review: API error ${e.status}: ${e.message}`);
     else console.error("review failed:", (e as any)?.message ?? e);
