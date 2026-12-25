@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: wasm32v1-none }
-      - run: cargo install --locked stellar-cli # shortcut: slow (~10 min), use a prebuilt binary if CI time matters
+      - uses: stellar/stellar-cli@v30.1.0 # prebuilt; building it here failed on every run
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: stellar contract build # tests load the contracts as Wasm
